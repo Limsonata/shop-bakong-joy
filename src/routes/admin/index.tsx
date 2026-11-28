@@ -257,7 +257,7 @@ function AdminDashboard() {
                       allowDecimals={false}
                       tickFormatter={axisMoney}
                     />
-                    <Tooltip formatter={(value: number) => formatPrice(value)} />
+                    <Tooltip formatter={(value) => formatPrice(Number(value ?? 0))} />
                     <Area
                       type="monotone"
                       dataKey="revenue"

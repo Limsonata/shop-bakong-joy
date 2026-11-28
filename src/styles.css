@@ -571,4 +571,25 @@ label {
     width: 80mm !important;
     margin: 0 !important;
   }
+  /* Sale receipts print as a 384 px image: 48 mm wide, centred on 58 mm paper. */
+  html:has(#receipt-print-area.receipt-image),
+  body:has(#receipt-print-area.receipt-image),
+  #receipt-print-area.receipt-image {
+    width: 58mm !important;
+  }
+  #receipt-print-area.receipt-image img {
+    display: block;
+    width: 48mm;
+    height: auto;
+    margin: 2mm auto 0;
+  }
+}
+
+/* On-screen preview of the receipt image, at the real 384 px print width. */
+.receipt-image-preview {
+  display: block;
+  width: 100%;
+  max-width: 384px;
+  height: auto;
+  margin: 0 auto;
 }

@@ -4,6 +4,7 @@ import {
   BarChart3,
   Boxes,
   LayoutDashboard,
+  Layers,
   MessageSquare,
   Package,
   Palette,
@@ -47,6 +48,7 @@ const NAV_GROUPS = [
     label: "Shop",
     items: [
       { to: "/admin/products", label: "Products", icon: Package },
+      { to: "/admin/sets", label: "Sets", icon: Layers },
       { to: "/admin/categories", label: "Categories", icon: Palette },
       { to: "/admin/inventory", label: "Stock", icon: Boxes },
     ],

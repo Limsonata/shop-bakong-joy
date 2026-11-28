@@ -14,6 +14,7 @@ import { Route as AccountRouteImport } from './routes/account'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OrdersRouteImport } from './routes/orders'
+import { Route as SetsRouteImport } from './routes/sets'
 import { Route as ShopRouteImport } from './routes/shop'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
@@ -29,10 +30,12 @@ import { Route as AdminPosRouteImport } from './routes/admin/pos'
 import { Route as AdminProductsRouteImport } from './routes/admin/products'
 import { Route as AdminReportsRouteImport } from './routes/admin/reports'
 import { Route as AdminSalesRouteImport } from './routes/admin/sales'
+import { Route as AdminSetsRouteImport } from './routes/admin/sets'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as CheckoutBakongRouteImport } from './routes/checkout/bakong'
 import { Route as PayOrderIdRouteImport } from './routes/pay.$orderId'
 import { Route as ProductHandleRouteImport } from './routes/product/$handle'
+import { Route as SetHandleRouteImport } from './routes/set/$handle'
 import { Route as AdminProductsIdRouteImport } from './routes/admin/products.$id'
 import { Route as AdminProductsNewRouteImport } from './routes/admin/products.new'
 import { Route as ApiCronDailySummaryRouteImport } from './routes/api/cron/daily-summary'
@@ -62,6 +65,11 @@ const LoginRoute = LoginRouteImport.update({
 const OrdersRoute = OrdersRouteImport.update({
   id: '/orders',
   path: '/orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetsRoute = SetsRouteImport.update({
+  id: '/sets',
+  path: '/sets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShopRoute = ShopRouteImport.update({
@@ -139,6 +147,11 @@ const AdminSalesRoute = AdminSalesRouteImport.update({
   path: '/admin/sales',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminSetsRoute = AdminSetsRouteImport.update({
+  id: '/admin/sets',
+  path: '/admin/sets',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
   id: '/admin/settings',
   path: '/admin/settings',
@@ -157,6 +170,11 @@ const PayOrderIdRoute = PayOrderIdRouteImport.update({
 const ProductHandleRoute = ProductHandleRouteImport.update({
   id: '/product/$handle',
   path: '/product/$handle',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetHandleRoute = SetHandleRouteImport.update({
+  id: '/set/$handle',
+  path: '/set/$handle',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminProductsIdRoute = AdminProductsIdRouteImport.update({
@@ -191,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/faq': typeof FaqRoute
   '/login': typeof LoginRoute
   '/orders': typeof OrdersRoute
+  '/sets': typeof SetsRoute
   '/shop': typeof ShopRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
@@ -205,10 +224,12 @@ export interface FileRoutesByFullPath {
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
+  '/admin/sets': typeof AdminSetsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/checkout/bakong': typeof CheckoutBakongRoute
   '/pay/$orderId': typeof PayOrderIdRoute
   '/product/$handle': typeof ProductHandleRoute
+  '/set/$handle': typeof SetHandleRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/products/$id': typeof AdminProductsIdRoute
   '/admin/products/new': typeof AdminProductsNewRoute
@@ -222,6 +243,7 @@ export interface FileRoutesByTo {
   '/faq': typeof FaqRoute
   '/login': typeof LoginRoute
   '/orders': typeof OrdersRoute
+  '/sets': typeof SetsRoute
   '/shop': typeof ShopRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
@@ -236,10 +258,12 @@ export interface FileRoutesByTo {
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
+  '/admin/sets': typeof AdminSetsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/checkout/bakong': typeof CheckoutBakongRoute
   '/pay/$orderId': typeof PayOrderIdRoute
   '/product/$handle': typeof ProductHandleRoute
+  '/set/$handle': typeof SetHandleRoute
   '/admin': typeof AdminIndexRoute
   '/admin/products/$id': typeof AdminProductsIdRoute
   '/admin/products/new': typeof AdminProductsNewRoute
@@ -254,6 +278,7 @@ export interface FileRoutesById {
   '/faq': typeof FaqRoute
   '/login': typeof LoginRoute
   '/orders': typeof OrdersRoute
+  '/sets': typeof SetsRoute
   '/shop': typeof ShopRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
@@ -268,10 +293,12 @@ export interface FileRoutesById {
   '/admin/products': typeof AdminProductsRouteWithChildren
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
+  '/admin/sets': typeof AdminSetsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/checkout/bakong': typeof CheckoutBakongRoute
   '/pay/$orderId': typeof PayOrderIdRoute
   '/product/$handle': typeof ProductHandleRoute
+  '/set/$handle': typeof SetHandleRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/products/$id': typeof AdminProductsIdRoute
   '/admin/products/new': typeof AdminProductsNewRoute
@@ -287,6 +314,7 @@ export interface FileRouteTypes {
     | '/faq'
     | '/login'
     | '/orders'
+    | '/sets'
     | '/shop'
     | '/track'
     | '/admin/categories'
@@ -301,10 +329,12 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/reports'
     | '/admin/sales'
+    | '/admin/sets'
     | '/admin/settings'
     | '/checkout/bakong'
     | '/pay/$orderId'
     | '/product/$handle'
+    | '/set/$handle'
     | '/admin/'
     | '/admin/products/$id'
     | '/admin/products/new'
@@ -318,6 +348,7 @@ export interface FileRouteTypes {
     | '/faq'
     | '/login'
     | '/orders'
+    | '/sets'
     | '/shop'
     | '/track'
     | '/admin/categories'
@@ -332,10 +363,12 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/reports'
     | '/admin/sales'
+    | '/admin/sets'
     | '/admin/settings'
     | '/checkout/bakong'
     | '/pay/$orderId'
     | '/product/$handle'
+    | '/set/$handle'
     | '/admin'
     | '/admin/products/$id'
     | '/admin/products/new'
@@ -349,6 +382,7 @@ export interface FileRouteTypes {
     | '/faq'
     | '/login'
     | '/orders'
+    | '/sets'
     | '/shop'
     | '/track'
     | '/admin/categories'
@@ -363,10 +397,12 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/reports'
     | '/admin/sales'
+    | '/admin/sets'
     | '/admin/settings'
     | '/checkout/bakong'
     | '/pay/$orderId'
     | '/product/$handle'
+    | '/set/$handle'
     | '/admin/'
     | '/admin/products/$id'
     | '/admin/products/new'
@@ -381,6 +417,7 @@ export interface RootRouteChildren {
   FaqRoute: typeof FaqRoute
   LoginRoute: typeof LoginRoute
   OrdersRoute: typeof OrdersRoute
+  SetsRoute: typeof SetsRoute
   ShopRoute: typeof ShopRoute
   TrackRoute: typeof TrackRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
@@ -395,10 +432,12 @@ export interface RootRouteChildren {
   AdminProductsRoute: typeof AdminProductsRouteWithChildren
   AdminReportsRoute: typeof AdminReportsRoute
   AdminSalesRoute: typeof AdminSalesRoute
+  AdminSetsRoute: typeof AdminSetsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   CheckoutBakongRoute: typeof CheckoutBakongRoute
   PayOrderIdRoute: typeof PayOrderIdRoute
   ProductHandleRoute: typeof ProductHandleRoute
+  SetHandleRoute: typeof SetHandleRoute
   AdminIndexRoute: typeof AdminIndexRoute
   ApiCronDailySummaryRoute: typeof ApiCronDailySummaryRoute
   ApiPaywayCallbackRoute: typeof ApiPaywayCallbackRoute
@@ -440,6 +479,13 @@ declare module '@tanstack/react-router' {
       path: '/orders'
       fullPath: '/orders'
       preLoaderRoute: typeof OrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sets': {
+      id: '/sets'
+      path: '/sets'
+      fullPath: '/sets'
+      preLoaderRoute: typeof SetsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shop': {
@@ -547,6 +593,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSalesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/sets': {
+      id: '/admin/sets'
+      path: '/admin/sets'
+      fullPath: '/admin/sets'
+      preLoaderRoute: typeof AdminSetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/settings': {
       id: '/admin/settings'
       path: '/admin/settings'
@@ -573,6 +626,13 @@ declare module '@tanstack/react-router' {
       path: '/product/$handle'
       fullPath: '/product/$handle'
       preLoaderRoute: typeof ProductHandleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/set/$handle': {
+      id: '/set/$handle'
+      path: '/set/$handle'
+      fullPath: '/set/$handle'
+      preLoaderRoute: typeof SetHandleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/products/$id': {
@@ -633,6 +693,7 @@ const rootRouteChildren: RootRouteChildren = {
   FaqRoute: FaqRoute,
   LoginRoute: LoginRoute,
   OrdersRoute: OrdersRoute,
+  SetsRoute: SetsRoute,
   ShopRoute: ShopRoute,
   TrackRoute: TrackRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
@@ -647,10 +708,12 @@ const rootRouteChildren: RootRouteChildren = {
   AdminProductsRoute: AdminProductsRouteWithChildren,
   AdminReportsRoute: AdminReportsRoute,
   AdminSalesRoute: AdminSalesRoute,
+  AdminSetsRoute: AdminSetsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   CheckoutBakongRoute: CheckoutBakongRoute,
   PayOrderIdRoute: PayOrderIdRoute,
   ProductHandleRoute: ProductHandleRoute,
+  SetHandleRoute: SetHandleRoute,
   AdminIndexRoute: AdminIndexRoute,
   ApiCronDailySummaryRoute: ApiCronDailySummaryRoute,
   ApiPaywayCallbackRoute: ApiPaywayCallbackRoute,

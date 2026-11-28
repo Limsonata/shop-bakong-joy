@@ -1,8 +1,12 @@
 /**
  * Receipt helpers for the back office: thermal-style sale receipts and the
- * end-of-day (Z) cash report. The same markup powers an on-screen preview and
- * an in-page print area, so phones no longer depend on a pop-up window
- * (mobile browsers render those as a tiny page with no print controls).
+ * end-of-day (Z) cash report.
+ *
+ * Sale receipts are drawn onto a canvas exactly 384 px wide, the printable
+ * width of a 58 mm thermal printer (203 dpi). The printer app then prints the
+ * image 1:1, so nothing gets scaled down. The same image is used for the
+ * on-screen preview, the share sheet (to send it to the SunPrint app) and the
+ * browser print fallback.
  */
 import { currentShopSettings, formatRiel } from "../shopSettings";
 import type { Sale } from "./types";
@@ -21,21 +25,34 @@ function riel(value: number): string {
   return rate > 0 ? formatRiel(value, rate) : "";
 }
 
-/** HTML row with the dollar amount and, under it, the riel amount. */
-function dualRow(label: string, value: number, bold = false): string {
-  const cls = bold ? ' class="total"' : "";
-  const khr = riel(value);
-  return `<tr><td${cls}>${label}</td><td class="r${bold ? " total" : ""}">${money(value)}${
-    khr ? `<br /><span class="muted khr">${khr}</span>` : ""
-  }</td></tr>`;
-}
-
 function esc(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function printArea(className: string): HTMLElement {
+  if (typeof window === "undefined") throw new Error("Printing is only available in the browser");
+  let area = document.getElementById(PRINT_AREA_ID);
+  if (!area) {
+    area = document.createElement("div");
+    area.id = PRINT_AREA_ID;
+    document.body.appendChild(area);
+  }
+  area.className = className;
+  return area;
+}
+
+function setPrintPageStyle(css: string): void {
+  let pageStyle = document.getElementById("receipt-page-size") as HTMLStyleElement | null;
+  if (!pageStyle) {
+    pageStyle = document.createElement("style");
+    pageStyle.id = "receipt-page-size";
+    document.head.appendChild(pageStyle);
+  }
+  pageStyle.textContent = css;
 }
 
 /**
@@ -45,14 +62,7 @@ function esc(value: string): string {
  * height is measured here and written as two explicit lengths.
  */
 function printHtml(html: string): void {
-  if (typeof window === "undefined") throw new Error("Printing is only available in the browser");
-  let area = document.getElementById(PRINT_AREA_ID);
-  if (!area) {
-    area = document.createElement("div");
-    area.id = PRINT_AREA_ID;
-    area.className = "receipt-paper";
-    document.body.appendChild(area);
-  }
+  const area = printArea("receipt-paper");
   area.innerHTML = html;
 
   const measure = document.createElement("div");
@@ -66,14 +76,7 @@ function printHtml(html: string): void {
   );
   measure.remove();
 
-  let pageStyle = document.getElementById("receipt-page-size") as HTMLStyleElement | null;
-  if (!pageStyle) {
-    pageStyle = document.createElement("style");
-    pageStyle.id = "receipt-page-size";
-    document.head.appendChild(pageStyle);
-  }
-  pageStyle.textContent = `@page { size: 80mm ${heightMm}mm; margin: 0; }`;
-
+  setPrintPageStyle(`@page { size: 80mm ${heightMm}mm; margin: 0; }`);
   window.print();
 }
 
@@ -83,87 +86,337 @@ export interface ReceiptExtras {
   cashGiven?: number;
 }
 
-/**
- * Receipt date line. `soldAt` is a calendar date (no time), so it is read as a
- * local date; the time comes from `createdAt` when the sale was entered that day.
- */
-function receiptDateLine(sale: Sale): string {
+/** Calendar date of the sale. `soldAt` has no time, so it is read as a local date. */
+function receiptDate(sale: Sale): Date {
   const [year, month, day] = sale.soldAt.split("-").map(Number);
-  const date = year && month && day ? new Date(year, month - 1, day) : new Date(sale.createdAt);
+  return year && month && day ? new Date(year, month - 1, day) : new Date(sale.createdAt);
+}
+
+/** Time the sale was entered, when that happened on the sale date; otherwise "". */
+function receiptTime(sale: Sale): string {
+  const date = receiptDate(sale);
   const created = new Date(sale.createdAt);
   const sameDay =
     !Number.isNaN(created.getTime()) &&
     created.getFullYear() === date.getFullYear() &&
     created.getMonth() === date.getMonth() &&
     created.getDate() === date.getDate();
-  const time = sameDay
-    ? ` ${created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-    : "";
-  return `${date.toLocaleDateString()}${time}`;
+  return sameDay ? created.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+}
+
+function receiptDateLine(sale: Sale): string {
+  const time = receiptTime(sale);
+  return `${receiptDate(sale).toLocaleDateString()}${time ? ` ${time}` : ""}`;
 }
 
 function changeDue(sale: Sale, extras: ReceiptExtras): number {
   return extras.cashGiven && extras.cashGiven > sale.paid ? extras.cashGiven - sale.paid : 0;
 }
 
-/**
- * The itemised receipt markup. Used for both the on-screen preview and the
- * printed page so the customer always sees exactly what will be printed.
- */
-export function saleReceiptHtml(sale: Sale, extras: ReceiptExtras = {}): string {
-  const dateLine = receiptDateLine(sale);
-  const change = changeDue(sale, extras);
+// ─── 384 px receipt image ────────────────────────────────────────────────
 
-  const items = sale.items
-    .map(
-      (item) => `<tr>
-        <td>${esc(item.name)}${item.size ? ` <span class="muted">${esc(item.size)}</span>` : ""}${item.color ? ` <span class="muted">${esc(item.color)}</span>` : ""}${item.returnedQty ? ` <span class="muted">(${item.returnedQty} returned)</span>` : ""}<br /><span class="muted">${item.qty} × ${money(item.unitPrice)}</span></td>
-        <td class="r">${money(item.qty * item.unitPrice)}</td>
-      </tr>`,
-    )
-    .join("");
+/** Printable width of a 58 mm thermal printer at 203 dpi. */
+export const RECEIPT_WIDTH_PX = 384;
+const PAD = 14;
+const RIGHT = RECEIPT_WIDTH_PX - PAD;
+const CONTENT = RECEIPT_WIDTH_PX - PAD * 2;
 
-  const totals = [
-    `<tr><td>Subtotal</td><td class="r">${money(sale.subtotal)}</td></tr>`,
-    sale.discount > 0
-      ? `<tr><td>Discount</td><td class="r">−${money(sale.discount)}</td></tr>`
-      : "",
-    sale.deliveryFee > 0
-      ? `<tr><td>Delivery</td><td class="r">${money(sale.deliveryFee)}</td></tr>`
-      : "",
-    dualRow("Total", sale.total, true),
-    dualRow("Paid", sale.paid),
-    change > 0
-      ? `<tr><td>Cash given</td><td class="r">${money(extras.cashGiven ?? 0)}</td></tr>${dualRow("Change", change)}`
-      : "",
-    Math.max(sale.total - sale.paid, 0) > 0
-      ? dualRow("Balance due", sale.total - sale.paid, true)
-      : "",
-  ].join("");
-  const rate = currentShopSettings().khrRate;
+const MONO = 'Menlo, "Courier New", ui-monospace, monospace';
+const SERIF = 'Georgia, "Times New Roman", serif';
+/** Thermal heads print thin strokes faintly, so all text is bold and pure black. */
+const FONT = {
+  body: `bold 19px ${MONO}`,
+  small: `bold 16px ${MONO}`,
+  head: `bold 17px ${MONO}`,
+  brand: `bold 46px ${SERIF}`,
+  monogram: `bold 32px ${SERIF}`,
+  totalLabel: `bold 34px ${SERIF}`,
+  totalValue: `bold 30px ${MONO}`,
+};
 
-  return `
-    <h1>${esc(SHOP_NAME)}</h1>
-    ${sale.status === "cancelled" ? '<p class="banner">*** CANCELLED — REFUNDED ***</p>' : ""}
-    <p class="center muted">Receipt ${esc(sale.code)}</p>
-    <p class="center muted">${esc(dateLine)} · ${esc(sale.channel)}</p>
-    <hr />
-    <table>${items}</table>
-    <hr />
-    <table>${totals}</table>
-    <hr />
-    <p class="muted">Paid by: ${esc(sale.paymentMethod)}</p>
-    ${rate > 0 ? `<p class="muted">Rate: $1 = ៛${rate.toLocaleString("en-US")}</p>` : ""}
-    ${sale.customerName ? `<p class="muted">Customer: ${esc(sale.customerName)}</p>` : ""}
-    ${sale.deliveryMethod && sale.deliveryMethod !== "Pickup" ? `<p class="muted">Delivery: ${esc([sale.deliveryMethod, sale.city].filter(Boolean).join(", "))}</p>` : ""}
-    <hr />
-    <p class="center">${esc(RECEIPT_FOOTER)}</p>
-  `;
+/** Code 39 patterns: 9 elements (bar, space, bar...), 1 = wide. */
+const CODE39: Record<string, string> = {
+  "0": "000110100", "1": "100100001", "2": "001100001", "3": "101100000",
+  "4": "000110001", "5": "100110000", "6": "001110000", "7": "000100101",
+  "8": "100100100", "9": "001100100", A: "100001001", B: "001001001",
+  C: "101001000", D: "000011001", E: "100011000", F: "001011000",
+  G: "000001101", H: "100001100", I: "001001100", J: "000011100",
+  K: "100000011", L: "001000011", M: "101000010", N: "000010011",
+  O: "100010010", P: "001010010", Q: "000000111", R: "100000110",
+  S: "001000110", T: "000010110", U: "110000001", V: "011000001",
+  W: "111000000", X: "010010001", Y: "110010000", Z: "011010000",
+  "-": "010000101", ".": "110000100", " ": "011000100", "*": "010010100",
+}; // prettier-ignore
+
+/** Code 39 bar widths in modules, or null when the text can't be encoded. */
+function code39Modules(text: string): number[] | null {
+  const value = text.toUpperCase();
+  if (!value || [...value].some((ch) => ch === "*" || !CODE39[ch])) return null;
+  const widths: number[] = [];
+  for (const ch of `*${value}*`) {
+    for (const bit of CODE39[ch]) widths.push(bit === "1" ? 3 : 1);
+    widths.push(1); // gap between characters (a space)
+  }
+  widths.pop();
+  return widths;
 }
 
-/** Thermal-style receipt for a sale (works for cancelled/refunded sales too). */
+/** Split text into lines that fit `maxWidth` with the current canvas font. */
+function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width <= maxWidth) {
+      line = next;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = word;
+    // A single word wider than the column: break it by characters.
+    while (ctx.measureText(line).width > maxWidth && line.length > 1) {
+      let cut = line.length - 1;
+      while (cut > 1 && ctx.measureText(line.slice(0, cut)).width > maxWidth) cut--;
+      lines.push(line.slice(0, cut));
+      line = line.slice(cut);
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [""];
+}
+
+/**
+ * Lay out (and, when `draw` is true, paint) the receipt. Returns the height
+ * used, so the same function sizes the canvas and then draws on it.
+ */
+function layoutReceipt(
+  ctx: CanvasRenderingContext2D,
+  sale: Sale,
+  extras: ReceiptExtras,
+  draw: boolean,
+): number {
+  let y = 18;
+  ctx.fillStyle = "#000";
+  ctx.textBaseline = "alphabetic";
+
+  const text = (value: string, x: number, align: CanvasTextAlign, font: string) => {
+    ctx.font = font;
+    ctx.textAlign = align;
+    if (draw) ctx.fillText(value, x, y);
+  };
+  const center = (value: string, font: string, lineHeight: number) => {
+    y += lineHeight;
+    text(value, RECEIPT_WIDTH_PX / 2, "center", font);
+  };
+  const row = (left: string, right: string, font = FONT.body, lineHeight = 26) => {
+    y += lineHeight;
+    text(left, PAD, "left", font);
+    text(right, RIGHT, "right", font);
+  };
+  const dashed = (gapBefore = 14, gapAfter = 4) => {
+    y += gapBefore;
+    if (draw) {
+      for (let x = PAD; x < RIGHT; x += 10) ctx.fillRect(x, y, 6, 2);
+    }
+    y += gapAfter;
+  };
+
+  // Monogram + brand
+  const r = 34;
+  if (draw) {
+    ctx.beginPath();
+    ctx.arc(RECEIPT_WIDTH_PX / 2, y + r, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = FONT.monogram;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("BG", RECEIPT_WIDTH_PX / 2, y + r + 2);
+    ctx.fillStyle = "#000";
+    ctx.textBaseline = "alphabetic";
+  }
+  y += r * 2;
+  center("BillieGrace", FONT.brand, 52);
+  center("C L O S E T", FONT.head, 26);
+  center("SALES RECEIPT", FONT.small, 24);
+
+  if (sale.status === "cancelled") {
+    y += 14;
+    if (draw) ctx.fillRect(PAD, y, CONTENT, 34);
+    y += 24;
+    ctx.fillStyle = "#fff";
+    text("CANCELLED · REFUNDED", RECEIPT_WIDTH_PX / 2, "center", FONT.body);
+    ctx.fillStyle = "#000";
+    y += 10;
+  }
+
+  // Receipt details
+  y += 12;
+  const time = receiptTime(sale);
+  row(
+    `NO: ${sale.code}`,
+    receiptDate(sale).toLocaleDateString("en-GB").toUpperCase(),
+    FONT.small,
+    24,
+  );
+  row(sale.channel.toUpperCase(), time.toUpperCase(), FONT.small, 22);
+  if (sale.customerName) {
+    ctx.font = FONT.small;
+    for (const line of wrap(ctx, `CUSTOMER: ${sale.customerName}`, CONTENT))
+      row(line, "", FONT.small, 22);
+  }
+  if (sale.deliveryMethod && sale.deliveryMethod !== "Pickup") {
+    ctx.font = FONT.small;
+    const delivery = [sale.deliveryMethod, sale.city].filter(Boolean).join(", ");
+    for (const line of wrap(ctx, `DELIVERY: ${delivery}`, CONTENT)) row(line, "", FONT.small, 22);
+  }
+
+  // Item table
+  dashed();
+  const qtyX = PAD;
+  const itemX = PAD + 46;
+  y += 22;
+  text("QTY", qtyX, "left", FONT.head);
+  text("ITEM", itemX, "left", FONT.head);
+  text("AMOUNT", RIGHT, "right", FONT.head);
+  dashed(12, 2);
+
+  for (const item of sale.items) {
+    const amount = money(item.qty * item.unitPrice);
+    ctx.font = FONT.body;
+    const amountWidth = ctx.measureText(amount).width;
+    const nameLines = wrap(ctx, item.name.toUpperCase(), RIGHT - itemX - amountWidth - 10);
+    y += 30;
+    text(String(item.qty), qtyX, "left", FONT.body);
+    text(nameLines[0], itemX, "left", FONT.body);
+    text(amount, RIGHT, "right", FONT.body);
+    for (const line of nameLines.slice(1)) {
+      y += 24;
+      text(line, itemX, "left", FONT.body);
+    }
+    const details = [
+      item.size,
+      item.color,
+      item.qty > 1 ? `${item.qty} x ${money(item.unitPrice)}` : "",
+      item.returnedQty ? `${item.returnedQty} RETURNED` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    if (details) {
+      ctx.font = FONT.small;
+      for (const line of wrap(ctx, details.toUpperCase(), RIGHT - itemX)) {
+        y += 22;
+        text(line, itemX, "left", FONT.small);
+      }
+    }
+  }
+  dashed(16, 4);
+
+  // Totals
+  if (sale.discount > 0 || sale.deliveryFee > 0) {
+    row("SUBTOTAL", money(sale.subtotal), FONT.small, 24);
+    if (sale.discount > 0) row("DISCOUNT", `-${money(sale.discount)}`, FONT.small, 24);
+    if (sale.deliveryFee > 0) row("DELIVERY", money(sale.deliveryFee), FONT.small, 24);
+    y += 6;
+  }
+  y += 40;
+  text("Total", PAD, "left", FONT.totalLabel);
+  text(money(sale.total), RIGHT, "right", FONT.totalValue);
+  const totalKhr = riel(sale.total);
+  if (totalKhr) row("", totalKhr, FONT.body, 26);
+
+  y += 6;
+  const change = changeDue(sale, extras);
+  const balance = Math.max(sale.total - sale.paid, 0);
+  row(`PAID (${sale.paymentMethod.toUpperCase()})`, money(sale.paid), FONT.small, 24);
+  if (change > 0) {
+    row("CASH", money(extras.cashGiven ?? 0), FONT.small, 24);
+    row("CHANGE", money(change), FONT.body, 26);
+    const changeKhr = riel(change);
+    if (changeKhr) row("", changeKhr, FONT.small, 22);
+  }
+  if (balance > 0) {
+    row("BALANCE DUE", money(balance), FONT.body, 28);
+    const balanceKhr = riel(balance);
+    if (balanceKhr) row("", balanceKhr, FONT.small, 22);
+  }
+  const rate = currentShopSettings().khrRate;
+  if (rate > 0) row("RATE", `$1 = ៛${rate.toLocaleString("en-US")}`, FONT.small, 24);
+  dashed(16, 6);
+
+  // Footer
+  ctx.font = FONT.body;
+  for (const line of wrap(ctx, RECEIPT_FOOTER.toUpperCase(), CONTENT - 10)) {
+    center(line, FONT.body, 26);
+  }
+
+  // Barcode of the receipt number
+  const modules = code39Modules(sale.code);
+  if (modules) {
+    const total = modules.reduce((sum, w) => sum + w, 0);
+    const unit = Math.floor(CONTENT / total);
+    if (unit >= 1) {
+      y += 22;
+      const barHeight = 64;
+      let x = Math.round((RECEIPT_WIDTH_PX - total * unit) / 2);
+      if (draw) {
+        modules.forEach((w, index) => {
+          if (index % 2 === 0) ctx.fillRect(x, y, w * unit, barHeight);
+          x += w * unit;
+        });
+      }
+      y += barHeight;
+      center(sale.code, FONT.small, 22);
+    }
+  }
+
+  return y + 36;
+}
+
+/** Draw the sale receipt on a 384 px wide canvas (black on white). */
+export function saleReceiptCanvas(sale: Sale, extras: ReceiptExtras = {}): HTMLCanvasElement {
+  if (typeof document === "undefined") throw new Error("Receipts are drawn in the browser");
+  const canvas = document.createElement("canvas");
+  canvas.width = RECEIPT_WIDTH_PX;
+  canvas.height = 10;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not create the receipt image");
+  const height = Math.ceil(layoutReceipt(ctx, sale, extras, false));
+
+  canvas.height = height; // resizing clears the canvas and its state
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  layoutReceipt(ctx, sale, extras, true);
+  return canvas;
+}
+
+/** PNG data URL of the receipt, for the on-screen preview. */
+export function saleReceiptDataUrl(sale: Sale, extras: ReceiptExtras = {}): string {
+  return saleReceiptCanvas(sale, extras).toDataURL("image/png");
+}
+
+/**
+ * Build the PNG file synchronously (data URL → bytes), so `navigator.share`
+ * still runs inside the tap that triggered it; Safari rejects shares that
+ * start after an async gap.
+ */
+function saleReceiptFile(sale: Sale, extras: ReceiptExtras): File {
+  const dataUrl = saleReceiptDataUrl(sale, extras);
+  const binary = atob(dataUrl.split(",")[1] ?? "");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new File([bytes], `receipt-${sale.code}.png`, { type: "image/png" });
+}
+
+/** Thermal receipt for a sale via the browser print dialog (58 mm paper). */
 export function printSaleReceipt(sale: Sale, extras: ReceiptExtras = {}): void {
-  printHtml(saleReceiptHtml(sale, extras));
+  const canvas = saleReceiptCanvas(sale, extras);
+  const area = printArea("receipt-image");
+  area.innerHTML = `<img alt="${esc(`Receipt ${sale.code}`)}" src="${canvas.toDataURL("image/png")}" />`;
+  // 384 px at 203 dpi = 48 mm printed width, centred on 58 mm paper.
+  const heightMm = Math.ceil((canvas.height / RECEIPT_WIDTH_PX) * 48) + 4;
+  setPrintPageStyle(`@page { size: 58mm ${heightMm}mm; margin: 0; }`);
+  window.print();
 }
 
 /** Plain-text receipt for Telegram / Messenger / SMS. */
@@ -199,84 +452,43 @@ export function saleReceiptText(sale: Sale, extras: ReceiptExtras = {}): string 
     .trim();
 }
 
-/** Wrap long text lines so the generated image stays receipt-width. */
-function wrapReceiptLines(text: string, columns: number): string[] {
-  const wrapped: string[] = [];
-  for (const line of text.split("\n")) {
-    let rest = line;
-    while (rest.length > columns) {
-      let cut = rest.lastIndexOf(" ", columns);
-      if (cut <= 0) cut = columns;
-      wrapped.push(rest.slice(0, cut));
-      rest = rest.slice(cut).trimStart();
-    }
-    wrapped.push(rest);
-  }
-  return wrapped;
-}
-
-/** Draw the plain-text receipt onto a small PNG that printer apps can open. */
-async function receiptImageBlob(text: string): Promise<Blob> {
-  const columns = 32;
-  const lines = wrapReceiptLines(text, columns);
-  const fontSize = 18;
-  const lineHeight = 24;
-  const padding = 24;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(columns * fontSize * 0.62 + padding * 2);
-  canvas.height = Math.ceil(lines.length * lineHeight + padding * 2);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Could not create the receipt image");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#000000";
-  ctx.font = `${fontSize}px "Courier New", monospace`;
-  ctx.textBaseline = "top";
-  lines.forEach((line, index) => ctx.fillText(line, padding, padding + index * lineHeight));
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("Could not create the receipt image"))),
-      "image/png",
-    );
-  });
-}
-
 /**
- * Share the receipt as a PNG through the phone's share sheet, so it can be
- * opened in a Bluetooth printer app. Falls back to sharing/copying the text.
+ * Open the phone's share sheet with the 384 px receipt image, so it goes
+ * straight into the SunPrint app (or Save Image / Telegram). Falls back to
+ * sharing or copying the text.
  */
 export async function shareSaleReceipt(
   sale: Sale,
   extras: ReceiptExtras = {},
 ): Promise<"shared" | "copied" | "cancelled"> {
-  const text = saleReceiptText(sale, extras);
-  if (typeof navigator !== "undefined") {
+  if (typeof navigator === "undefined") throw new Error("Sharing is only available in the browser");
+  let file: File | null = null;
+  try {
+    file = saleReceiptFile(sale, extras);
+  } catch {
+    // Image generation is best-effort; fall through to text sharing.
+  }
+  if (file && typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
     try {
-      const blob = await receiptImageBlob(text);
-      const file = new File([blob], `receipt-${sale.code}.png`, { type: "image/png" });
-      if (typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: `${SHOP_NAME} receipt ${sale.code}` });
-          return "shared";
-        } catch (error) {
-          if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
-        }
-      }
-    } catch {
-      // Image generation is best-effort; fall through to text sharing.
+      // Files only: adding a title/text makes some apps receive two items.
+      await navigator.share({ files: [file] });
+      return "shared";
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
     }
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: `${SHOP_NAME} receipt ${sale.code}`, text });
-        return "shared";
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
-      }
+  }
+  const text = saleReceiptText(sale, extras);
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: `${SHOP_NAME} receipt ${sale.code}`, text });
+      return "shared";
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
     }
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      return "copied";
-    }
+  }
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+    return "copied";
   }
   throw new Error("This browser cannot share or copy the receipt");
 }
@@ -293,14 +505,20 @@ export function isStandaloneWebApp(): boolean {
 }
 
 /**
- * Use the browser print dialog normally; in an installed web app open the
- * share sheet instead so the receipt can be sent to a Bluetooth printer app.
+ * Phones and tablets: the Bluetooth printer is only reachable through its
+ * own app, so open the share sheet with the receipt image. Computers: use
+ * the browser print dialog.
  */
+function prefersShareSheet(): boolean {
+  if (typeof window === "undefined" || typeof navigator.share !== "function") return false;
+  return isStandaloneWebApp() || window.matchMedia?.("(pointer: coarse)").matches === true;
+}
+
 export async function printOrShareSaleReceipt(
   sale: Sale,
   extras: ReceiptExtras = {},
 ): Promise<"printed" | "shared" | "copied" | "cancelled"> {
-  if (isStandaloneWebApp()) return shareSaleReceipt(sale, extras);
+  if (prefersShareSheet()) return shareSaleReceipt(sale, extras);
   printSaleReceipt(sale, extras);
   return "printed";
 }

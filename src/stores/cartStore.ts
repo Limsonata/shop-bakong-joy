@@ -17,6 +17,18 @@ export interface CartItem {
   price: { amount: string; currencyCode: string };
   quantity: number;
   selectedOptions: Array<{ name: string; value: string }>;
+  /**
+   * Present when this line is a SET. `product` then describes the set itself
+   * (title, photos, set price) and the server re-prices it from `setId`.
+   */
+  bundle?: {
+    setId: string;
+    handle: string;
+    /** Customer's size/colour pick per set component (by position in the set). */
+    choices: Array<{ index: number; variantId: string }>;
+    /** Shown in the cart, e.g. "Linen Shirt (M / White)". */
+    contents: string[];
+  };
 }
 
 interface CartStore {

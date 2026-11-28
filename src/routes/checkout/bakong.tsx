@@ -250,6 +250,9 @@ function Checkout() {
         price: Number.parseFloat(item.price.amount),
         currency: item.price.currencyCode,
         imageUrl: item.product.node.images[0]?.url,
+        ...(item.bundle
+          ? { setId: item.bundle.setId, setChoices: item.bundle.choices, variantId: null }
+          : {}),
       })),
     [items],
   );
@@ -610,6 +613,11 @@ function Checkout() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{item.product.node.title}</p>
+                      {item.bundle && (
+                        <p className="truncate text-xs text-muted-foreground">
+                          {item.bundle.contents.join(" + ")}
+                        </p>
+                      )}
                       <p className="text-sm text-muted-foreground">Qty {item.quantity}</p>
                     </div>
                     <p className="text-sm font-medium">

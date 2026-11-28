@@ -448,7 +448,7 @@ function ReportsPage() {
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="month" fontSize={12} />
                     <YAxis fontSize={12} tickFormatter={(value: number) => `$${value}`} />
-                    <Tooltip formatter={(value: number) => formatPrice(value)} />
+                    <Tooltip formatter={(value) => formatPrice(Number(value ?? 0))} />
                     <Legend />
                     <Bar dataKey="revenue" name="Revenue" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="cost" name="Cost of goods" fill="#f59e0b" radius={[4, 4, 0, 0]} />

@@ -158,7 +158,7 @@ export function CartDrawer() {
                       >
                         {/* Product Image */}
                         <Link
-                          to="/product/$handle"
+                          to={item.bundle ? "/set/$handle" : "/product/$handle"}
                           params={{ handle: item.product.node.handle }}
                           onClick={() => setIsOpen(false)}
                           className="h-20 w-20 flex-shrink-0 overflow-hidden rounded-xl bg-muted"
@@ -179,7 +179,7 @@ export function CartDrawer() {
                         {/* Product Info */}
                         <div className="min-w-0 flex-1 flex flex-col">
                           <Link
-                            to="/product/$handle"
+                            to={item.bundle ? "/set/$handle" : "/product/$handle"}
                             params={{ handle: item.product.node.handle }}
                             onClick={() => setIsOpen(false)}
                           >
@@ -187,6 +187,11 @@ export function CartDrawer() {
                               {item.product.node.title}
                             </h4>
                           </Link>
+                          {item.bundle && (
+                            <p className="text-xs text-muted-foreground line-clamp-2">
+                              {item.bundle.contents.join(" + ")}
+                            </p>
+                          )}
                           {item.selectedOptions.length > 0 && (
                             <p className="text-xs text-muted-foreground">
                               {item.selectedOptions.map((o) => o.value).join(" • ")}

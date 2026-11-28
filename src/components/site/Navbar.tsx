@@ -236,9 +236,11 @@ export function Navbar() {
               </NavigationMenuList>
             </NavigationMenu>
 
+            <Link to="/sets" className="editorial-label transition-opacity hover:opacity-60">
+              Sets
+            </Link>
             {[
               { label: "New In", search: "New Arrivals" },
-              { label: "Sets", search: "Sets" },
               { label: "Sale", search: "Sale" },
             ].map((item) => (
               <Link
@@ -357,7 +359,7 @@ export function Navbar() {
                       { label: "Home", to: "/" as const, search: undefined },
                       { label: "Shop", to: "/shop" as const, search: undefined },
                       { label: "New Arrivals", to: "/shop" as const, search: { q: "New Arrivals" } },
-                      { label: "Sets", to: "/shop" as const, search: { q: "Sets" } },
+                      { label: "Sets", to: "/sets" as const, search: undefined },
                       { label: "Activewear", to: "/shop" as const, search: { q: "Activewear" } },
                       { label: "Sale", to: "/shop" as const, search: { q: "Sale" } },
                     ].map((item) => (

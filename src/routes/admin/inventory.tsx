@@ -102,6 +102,7 @@ function InventoryPage() {
   const [restockTarget, setRestockTarget] = useState<StockItem | null>(null);
   const [restockQty, setRestockQty] = useState("1");
   const [restockCost, setRestockCost] = useState("");
+  const [restockDelivery, setRestockDelivery] = useState("");
   const [restockSupplier, setRestockSupplier] = useState("");
   const [restockPostExpense, setRestockPostExpense] = useState(true);
 
@@ -237,6 +238,7 @@ function InventoryPage() {
     setRestockTarget(item);
     setRestockQty("1");
     setRestockCost(String(item.cost));
+    setRestockDelivery("");
     setRestockSupplier("");
     setRestockPostExpense(true);
   };
@@ -244,9 +246,16 @@ function InventoryPage() {
   const submitRestock = async () => {
     if (!restockTarget) return;
     const quantity = Number(restockQty);
-    const unitCost = Number(restockCost);
+    const itemCost = Number(restockCost);
+    const deliveryFee = restockDelivery.trim() === "" ? 0 : Number(restockDelivery);
     if (!Number.isInteger(quantity) || quantity <= 0) return toast.error("Enter a whole quantity");
-    if (!Number.isFinite(unitCost) || unitCost < 0) return toast.error("Enter a valid unit cost");
+    if (!Number.isFinite(itemCost) || itemCost < 0) return toast.error("Enter a valid unit cost");
+    if (!Number.isFinite(deliveryFee) || deliveryFee < 0) {
+      return toast.error("Enter a valid delivery fee");
+    }
+    // Landed cost: spread the shipment's delivery fee across every unit received.
+    // Kept unrounded so the cash book total equals goods + delivery exactly.
+    const unitCost = itemCost + deliveryFee / quantity;
 
     setSaving(true);
     try {
@@ -259,7 +268,7 @@ function InventoryPage() {
       });
       toast.success(
         restockPostExpense
-          ? `Added ${quantity} × ${restockTarget.name} and recorded ${formatPrice(unitCost * quantity)} expense`
+          ? `Added ${quantity} × ${restockTarget.name} and recorded ${formatPrice(round2(unitCost * quantity))} expense`
           : `Added ${quantity} × ${restockTarget.name}`,
       );
       setRestockTarget(null);
@@ -704,7 +713,7 @@ function InventoryPage() {
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="restock-cost">Cost per item</Label>
+                <Label htmlFor="restock-cost">Cost per item (no delivery)</Label>
                 <Input
                   id="restock-cost"
                   type="number"
@@ -714,6 +723,31 @@ function InventoryPage() {
                   onChange={(event) => setRestockCost(event.target.value)}
                 />
               </div>
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="restock-delivery">Delivery fee for this shipment (optional)</Label>
+              <Input
+                id="restock-delivery"
+                type="number"
+                step="0.01"
+                min="0"
+                value={restockDelivery}
+                onChange={(event) => setRestockDelivery(event.target.value)}
+                placeholder="0.00"
+              />
+              {(() => {
+                const qty = Number(restockQty);
+                const fee = Number(restockDelivery) || 0;
+                if (!(fee > 0) || !Number.isInteger(qty) || qty <= 0) return null;
+                const landed = (Number(restockCost) || 0) + fee / qty;
+                return (
+                  <p className="text-xs text-muted-foreground">
+                    {formatPrice(fee)} ÷ {qty} = {formatPrice(round2(fee / qty))} delivery per item
+                    → real cost {formatPrice(round2(landed))} per item
+                  </p>
+                );
+              })()}
             </div>
 
             <div className="grid gap-2">
@@ -731,8 +765,14 @@ function InventoryPage() {
               <span>
                 Record as an expense in Money
                 <span className="block text-xs text-muted-foreground">
-                  {formatPrice((Number(restockQty) || 0) * (Number(restockCost) || 0))} will be
-                  added to the cash book as Inventory.
+                  {formatPrice(
+                    round2(
+                      (Number(restockQty) || 0) * (Number(restockCost) || 0) +
+                        (Number(restockDelivery) || 0),
+                    ),
+                  )}{" "}
+                  {Number(restockDelivery) > 0 ? "(goods + delivery) " : ""}will be added to the
+                  cash book as Inventory.
                 </span>
               </span>
             </label>

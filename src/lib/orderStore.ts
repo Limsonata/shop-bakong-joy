@@ -20,6 +20,9 @@ export interface OrderItem {
   price: number;
   currency: string;
   imageUrl?: string;
+  /** Set this to order a SET; productId is then ignored and the server expands it. */
+  setId?: string;
+  setChoices?: Array<{ index: number; variantId: string }>;
 }
 
 export interface OrderPayment {
@@ -117,11 +120,11 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       phone: input.phone,
       address: input.address,
       paymentMethod: input.paymentMethod,
-      items: input.items.map((item) => ({
-        productId: item.productId,
-        variantId: item.variantId,
-        quantity: item.quantity,
-      })),
+      items: input.items.map((item) =>
+        item.setId
+          ? { setId: item.setId, setChoices: item.setChoices ?? [], quantity: item.quantity }
+          : { productId: item.productId, variantId: item.variantId, quantity: item.quantity },
+      ),
     },
   });
 

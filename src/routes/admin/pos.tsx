@@ -39,7 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatPrice } from "@/lib/format";
 import { generateBakongQR, getBakongPaymentConfig, isValidBakongAccount } from "@/lib/bakong";
 import { lowStockAfterSale, saleAlertText, sendOwnerAlert } from "@/lib/pos/alerts";
-import { printOrShareSaleReceipt, saleReceiptHtml, shareSaleReceipt } from "@/lib/pos/receipt";
+import { printOrShareSaleReceipt, saleReceiptDataUrl, shareSaleReceipt } from "@/lib/pos/receipt";
 import { listStockItems, recordSale } from "@/lib/pos/store";
 import {
   PAYMENT_METHODS,
@@ -222,6 +222,11 @@ function PosPage() {
     cashGiven: number;
     change: number;
   } | null>(null);
+  /** 384 px receipt image shown in the dialog; identical to what gets printed. */
+  const lastReceiptUrl = useMemo(
+    () => (lastSale ? saleReceiptDataUrl(lastSale.sale, { cashGiven: lastSale.cashGiven }) : ""),
+    [lastSale],
+  );
   const profit = round2(subtotal - discountValue - cost);
 
   /** KHQR shown to the customer: the amount is baked into the code. */
@@ -992,14 +997,13 @@ function PosPage() {
                 <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   Receipt preview
                 </span>
-                <span className="text-xs text-muted-foreground">80mm thermal</span>
+                <span className="text-xs text-muted-foreground">58mm · 384px</span>
               </div>
               <div className="max-h-80 overflow-auto rounded border bg-white">
-                <div
-                  className="receipt-paper"
-                  dangerouslySetInnerHTML={{
-                    __html: saleReceiptHtml(lastSale.sale, { cashGiven: lastSale.cashGiven }),
-                  }}
+                <img
+                  alt={`Receipt ${lastSale.sale.code}`}
+                  className="receipt-image-preview"
+                  src={lastReceiptUrl}
                 />
               </div>
             </div>
@@ -1025,7 +1029,7 @@ function PosPage() {
               }}
             >
               <Printer className="mr-2 h-4 w-4" />
-              Print / share
+              Print
             </Button>
             <Button
               size="lg"
