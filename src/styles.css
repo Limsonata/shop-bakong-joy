@@ -571,7 +571,7 @@ label {
     width: 80mm !important;
     margin: 0 !important;
   }
-  /* Sale receipts print as a 384 px image: 48 mm wide, centred on 58 mm paper. */
+  /* Sale receipts print as a 384 px image stretched to the full 58 mm paper. */
   html:has(#receipt-print-area.receipt-image),
   body:has(#receipt-print-area.receipt-image),
   #receipt-print-area.receipt-image {
@@ -579,9 +579,9 @@ label {
   }
   #receipt-print-area.receipt-image img {
     display: block;
-    width: 48mm;
+    width: 58mm;
     height: auto;
-    margin: 2mm auto 0;
+    margin: 0;
   }
 }
 

@@ -117,7 +117,7 @@ function changeDue(sale: Sale, extras: ReceiptExtras): number {
 
 /** Printable width of a 58 mm thermal printer at 203 dpi. */
 export const RECEIPT_WIDTH_PX = 384;
-const PAD = 14;
+const PAD = 6;
 const RIGHT = RECEIPT_WIDTH_PX - PAD;
 const CONTENT = RECEIPT_WIDTH_PX - PAD * 2;
 
@@ -125,13 +125,13 @@ const MONO = 'Menlo, "Courier New", ui-monospace, monospace';
 const SERIF = 'Georgia, "Times New Roman", serif';
 /** Thermal heads print thin strokes faintly, so all text is bold and pure black. */
 const FONT = {
-  body: `bold 20px ${MONO}`,
-  small: `bold 17px ${MONO}`,
-  head: `bold 18px ${MONO}`,
-  brand: `bold 47px ${SERIF}`,
+  body: `bold 23px ${MONO}`,
+  small: `bold 20px ${MONO}`,
+  head: `bold 21px ${MONO}`,
+  brand: `bold 50px ${SERIF}`,
   monogram: `bold 33px ${SERIF}`,
-  totalLabel: `bold 35px ${SERIF}`,
-  totalValue: `bold 31px ${MONO}`,
+  totalLabel: `bold 38px ${SERIF}`,
+  totalValue: `bold 36px ${MONO}`,
 };
 
 /** Code 39 patterns: 9 elements (bar, space, bar...), 1 = wide. */
@@ -413,8 +413,8 @@ export function printSaleReceipt(sale: Sale, extras: ReceiptExtras = {}): void {
   const canvas = saleReceiptCanvas(sale, extras);
   const area = printArea("receipt-image");
   area.innerHTML = `<img alt="${esc(`Receipt ${sale.code}`)}" src="${canvas.toDataURL("image/png")}" />`;
-  // 384 px at 203 dpi = 48 mm printed width, centred on 58 mm paper.
-  const heightMm = Math.ceil((canvas.height / RECEIPT_WIDTH_PX) * 48) + 4;
+  // Image fills the full 58 mm paper width.
+  const heightMm = Math.ceil((canvas.height / RECEIPT_WIDTH_PX) * 58) + 4;
   setPrintPageStyle(`@page { size: 58mm ${heightMm}mm; margin: 0; }`);
   window.print();
 }
