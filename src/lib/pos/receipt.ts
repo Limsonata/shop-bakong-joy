@@ -125,13 +125,13 @@ const MONO = 'Menlo, "Courier New", ui-monospace, monospace';
 const SERIF = 'Georgia, "Times New Roman", serif';
 /** Thermal heads print thin strokes faintly, so all text is bold and pure black. */
 const FONT = {
-  body: `bold 23px ${MONO}`,
-  small: `bold 20px ${MONO}`,
-  head: `bold 21px ${MONO}`,
-  brand: `bold 50px ${SERIF}`,
+  body: `bold 26px ${MONO}`,
+  small: `bold 22px ${MONO}`,
+  head: `bold 23px ${MONO}`,
+  brand: `bold 54px ${SERIF}`,
   monogram: `bold 33px ${SERIF}`,
-  totalLabel: `bold 38px ${SERIF}`,
-  totalValue: `bold 36px ${MONO}`,
+  totalLabel: `bold 42px ${SERIF}`,
+  totalValue: `bold 40px ${MONO}`,
 };
 
 /** Code 39 patterns: 9 elements (bar, space, bar...), 1 = wide. */
@@ -208,7 +208,7 @@ function layoutReceipt(
     y += lineHeight;
     text(value, RECEIPT_WIDTH_PX / 2, "center", font);
   };
-  const row = (left: string, right: string, font = FONT.body, lineHeight = 26) => {
+  const row = (left: string, right: string, font = FONT.body, lineHeight = 30) => {
     y += lineHeight;
     text(left, PAD, "left", font);
     text(right, RIGHT, "right", font);
@@ -236,14 +236,14 @@ function layoutReceipt(
     ctx.textBaseline = "alphabetic";
   }
   y += r * 2;
-  center("BillieGrace", FONT.brand, 52);
-  center("C L O S E T", FONT.head, 26);
-  center("SALES RECEIPT", FONT.small, 24);
+  center("BillieGrace", FONT.brand, 58);
+  center("C L O S E T", FONT.head, 29);
+  center("SALES RECEIPT", FONT.small, 27);
 
   if (sale.status === "cancelled") {
     y += 14;
     if (draw) ctx.fillRect(PAD, y, CONTENT, 34);
-    y += 24;
+    y += 28;
     ctx.fillStyle = "#fff";
     text("CANCELLED · REFUNDED", RECEIPT_WIDTH_PX / 2, "center", FONT.body);
     ctx.fillStyle = "#000";
@@ -259,23 +259,23 @@ function layoutReceipt(
     FONT.small,
     24,
   );
-  row(sale.channel.toUpperCase(), time.toUpperCase(), FONT.small, 22);
+  row(sale.channel.toUpperCase(), time.toUpperCase(), FONT.small, 25);
   if (sale.customerName) {
     ctx.font = FONT.small;
     for (const line of wrap(ctx, `CUSTOMER: ${sale.customerName}`, CONTENT))
-      row(line, "", FONT.small, 22);
+      row(line, "", FONT.small, 25);
   }
   if (sale.deliveryMethod && sale.deliveryMethod !== "Pickup") {
     ctx.font = FONT.small;
     const delivery = [sale.deliveryMethod, sale.city].filter(Boolean).join(", ");
-    for (const line of wrap(ctx, `DELIVERY: ${delivery}`, CONTENT)) row(line, "", FONT.small, 22);
+    for (const line of wrap(ctx, `DELIVERY: ${delivery}`, CONTENT)) row(line, "", FONT.small, 25);
   }
 
   // Item table
   dashed();
   const qtyX = PAD;
   const itemX = PAD + 46;
-  y += 22;
+  y += 25;
   text("QTY", qtyX, "left", FONT.head);
   text("ITEM", itemX, "left", FONT.head);
   text("AMOUNT", RIGHT, "right", FONT.head);
@@ -286,12 +286,12 @@ function layoutReceipt(
     ctx.font = FONT.body;
     const amountWidth = ctx.measureText(amount).width;
     const nameLines = wrap(ctx, item.name.toUpperCase(), RIGHT - itemX - amountWidth - 10);
-    y += 30;
+    y += 34;
     text(String(item.qty), qtyX, "left", FONT.body);
     text(nameLines[0], itemX, "left", FONT.body);
     text(amount, RIGHT, "right", FONT.body);
     for (const line of nameLines.slice(1)) {
-      y += 24;
+      y += 28;
       text(line, itemX, "left", FONT.body);
     }
     const details = [
@@ -305,7 +305,7 @@ function layoutReceipt(
     if (details) {
       ctx.font = FONT.small;
       for (const line of wrap(ctx, details.toUpperCase(), RIGHT - itemX)) {
-        y += 22;
+        y += 25;
         text(line, itemX, "left", FONT.small);
       }
     }
@@ -314,40 +314,40 @@ function layoutReceipt(
 
   // Totals
   if (sale.discount > 0 || sale.deliveryFee > 0) {
-    row("SUBTOTAL", money(sale.subtotal), FONT.small, 24);
-    if (sale.discount > 0) row("DISCOUNT", `-${money(sale.discount)}`, FONT.small, 24);
-    if (sale.deliveryFee > 0) row("DELIVERY", money(sale.deliveryFee), FONT.small, 24);
+    row("SUBTOTAL", money(sale.subtotal), FONT.small, 27);
+    if (sale.discount > 0) row("DISCOUNT", `-${money(sale.discount)}`, FONT.small, 27);
+    if (sale.deliveryFee > 0) row("DELIVERY", money(sale.deliveryFee), FONT.small, 27);
     y += 6;
   }
-  y += 40;
+  y += 46;
   text("Total", PAD, "left", FONT.totalLabel);
   text(money(sale.total), RIGHT, "right", FONT.totalValue);
   const totalKhr = riel(sale.total);
-  if (totalKhr) row("", totalKhr, FONT.body, 26);
+  if (totalKhr) row("", totalKhr, FONT.body, 30);
 
   y += 6;
   const change = changeDue(sale, extras);
   const balance = Math.max(sale.total - sale.paid, 0);
-  row(`PAID (${sale.paymentMethod.toUpperCase()})`, money(sale.paid), FONT.small, 24);
+  row(`PAID (${sale.paymentMethod.toUpperCase()})`, money(sale.paid), FONT.small, 27);
   if (change > 0) {
-    row("CASH", money(extras.cashGiven ?? 0), FONT.small, 24);
-    row("CHANGE", money(change), FONT.body, 26);
+    row("CASH", money(extras.cashGiven ?? 0), FONT.small, 27);
+    row("CHANGE", money(change), FONT.body, 30);
     const changeKhr = riel(change);
-    if (changeKhr) row("", changeKhr, FONT.small, 22);
+    if (changeKhr) row("", changeKhr, FONT.small, 25);
   }
   if (balance > 0) {
-    row("BALANCE DUE", money(balance), FONT.body, 28);
+    row("BALANCE DUE", money(balance), FONT.body, 32);
     const balanceKhr = riel(balance);
-    if (balanceKhr) row("", balanceKhr, FONT.small, 22);
+    if (balanceKhr) row("", balanceKhr, FONT.small, 25);
   }
   const rate = currentShopSettings().khrRate;
-  if (rate > 0) row("RATE", `$1 = ៛${rate.toLocaleString("en-US")}`, FONT.small, 24);
+  if (rate > 0) row("RATE", `$1 = ៛${rate.toLocaleString("en-US")}`, FONT.small, 27);
   dashed(16, 6);
 
   // Footer
   ctx.font = FONT.body;
   for (const line of wrap(ctx, RECEIPT_FOOTER.toUpperCase(), CONTENT - 10)) {
-    center(line, FONT.body, 26);
+    center(line, FONT.body, 30);
   }
 
   // Barcode of the receipt number
@@ -356,7 +356,7 @@ function layoutReceipt(
     const total = modules.reduce((sum, w) => sum + w, 0);
     const unit = Math.floor(CONTENT / total);
     if (unit >= 1) {
-      y += 22;
+      y += 25;
       const barHeight = 64;
       let x = Math.round((RECEIPT_WIDTH_PX - total * unit) / 2);
       if (draw) {
@@ -366,7 +366,7 @@ function layoutReceipt(
         });
       }
       y += barHeight;
-      center(sale.code, FONT.small, 22);
+      center(sale.code, FONT.small, 25);
     }
   }
 
