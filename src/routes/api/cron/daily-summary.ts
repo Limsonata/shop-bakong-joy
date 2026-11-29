@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-// Vercel Cron calls this every evening (see vercel.json: 14:00 UTC = 21:00 in
+// Vercel Cron calls this every night (see vercel.json: 17:00 UTC = 00:00 in
 // Phnom Penh). Vercel sends "Authorization: Bearer <CRON_SECRET>"; without a
 // CRON_SECRET set, the route refuses every call.
 // Keep `server` as a plain property (no `as never` around the options):
@@ -17,12 +17,15 @@ export const Route = createFileRoute("/api/cron/daily-summary")({
         }
 
         try {
-          const { createServiceClient } = await import("@/lib/server/supabaseAdmin");
+          const { createServiceClient, shopYesterday } = await import("@/lib/server/supabaseAdmin");
           const { sendDailySummary } = await import("@/lib/server/dailySummary");
-          const result = await sendDailySummary(createServiceClient());
+          // Runs at 00:00 Phnom Penh; summarize the day that just ended.
+          const result = await sendDailySummary(createServiceClient(), { date: shopYesterday() });
           return Response.json(result, { status: result.summary ? 200 : 502 });
         } catch (error) {
           console.error("[cron/daily-summary]", error);
+          const { reportServerError } = await import("@/lib/server/monitoring");
+          await reportServerError(error, { area: "cron-daily-summary" });
           return Response.json(
             { error: error instanceof Error ? error.message : "failed" },
             { status: 500 },

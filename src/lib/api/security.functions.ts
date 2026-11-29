@@ -6,6 +6,7 @@ import { z } from "zod";
 import { shopToday } from "@/lib/server/supabaseAdmin";
 import { writeWithActor } from "@/lib/server/audit";
 import { isPayWayConfigured } from "@/lib/server/payway";
+import { RATE_LIMITS, enforceRateLimit } from "@/lib/server/rateLimit";
 import {
   ORDER_COLUMNS,
   announceNewOrder,
@@ -99,6 +100,7 @@ const secureOrderSchema = z.object({
   phone: z.string().trim().min(3).max(40),
   address: z.string().trim().min(3).max(500),
   paymentMethod: z.enum(["khqr", "aba_manual", "cod"]).default("cod"),
+  checkoutKey: z.string().uuid().optional().nullable(),
   items: z
     .array(
       z
@@ -213,14 +215,12 @@ function createServiceClient(): SupabaseClient {
 }
 
 export async function assertAdmin(accessToken?: string | null): Promise<string> {
-  console.log("[assertAdmin] Starting check, token exists:", !!accessToken);
   if (!accessToken) throw new Error("Authentication required");
   const supabase = createUserClient(accessToken);
   const {
     data: { user },
     error: userError,
   } = await supabase.auth.getUser(accessToken);
-  console.log("[assertAdmin] User check:", { userId: user?.id, error: userError?.message });
   if (userError || !user) throw new Error("Authentication required");
 
   const { data: profile, error: profileError } = await supabase
@@ -229,8 +229,6 @@ export async function assertAdmin(accessToken?: string | null): Promise<string> 
     .eq("id", user.id)
     .maybeSingle();
 
-  console.log("[assertAdmin] Profile check:", { profile, error: profileError?.message });
-  
   // Surface the real reason (e.g. RLS misconfig / recursion) instead of
   // masking it as a generic "not an admin" message.
   if (profileError) {
@@ -238,11 +236,9 @@ export async function assertAdmin(accessToken?: string | null): Promise<string> 
     throw new Error(`Admin check failed: ${profileError.message}`);
   }
   if (profile?.role !== "admin") {
-    console.error("[assertAdmin] Not admin, role is:", profile?.role);
     throw new Error("Admin access required");
   }
 
-  console.log("[assertAdmin] Admin verified:", user.id);
   return user.id;
 }
 
@@ -329,6 +325,30 @@ export const createSecureOrder = createServerFn({ method: "POST" })
   .inputValidator(secureOrderSchema)
   .handler(async ({ data }) => {
     const serviceSupabase = createServiceClient();
+
+    // Same checkout attempt sent again (double tap, network retry): return the
+    // order already made for it instead of creating a second one.
+    const checkoutKey = data.checkoutKey ?? null;
+    const findByCheckoutKey = async (): Promise<OrderRecord | null> => {
+      if (!checkoutKey) return null;
+      const { data: row, error } = await serviceSupabase
+        .from("orders")
+        .select(ORDER_COLUMNS)
+        .eq("checkout_key", checkoutKey)
+        .maybeSingle();
+      // Column missing (migration not run yet): behave as before.
+      if (error) return null;
+      return (row as unknown as OrderRecord | null) ?? null;
+    };
+    const repeated = await findByCheckoutKey();
+    if (repeated) return repeated;
+
+    await enforceRateLimit(
+      serviceSupabase,
+      RATE_LIMITS.order,
+      undefined,
+      "Too many orders from this connection. Please wait a few minutes, or message us to order.",
+    );
 
     // SET lines: load the sets so their products can be priced too.
     const setIds = [...new Set(data.items.map((item) => item.setId).filter(Boolean))] as string[];
@@ -463,8 +483,9 @@ export const createSecureOrder = createServerFn({ method: "POST" })
 
     let order: OrderRecord | null = null;
     let lastError: string | null = null;
+    let sendKey = Boolean(checkoutKey);
     // Retry on the (very unlikely) chance the random reference already exists.
-    for (let attempt = 0; attempt < 3 && !order; attempt++) {
+    for (let attempt = 0; attempt < 4 && !order; attempt++) {
       const { data: inserted, error: orderError } = await serviceSupabase
         .from("orders")
         .insert({
@@ -479,11 +500,22 @@ export const createSecureOrder = createServerFn({ method: "POST" })
           payment_method: data.paymentMethod,
           status: "pending",
           items: orderItems,
+          ...(sendKey ? { checkout_key: checkoutKey } : {}),
         })
         .select(ORDER_COLUMNS)
         .single();
-      if (inserted) order = inserted as unknown as OrderRecord;
-      else if (orderError?.code !== "23505") {
+      if (inserted) {
+        order = inserted as unknown as OrderRecord;
+      } else if (orderError?.code === "23505" && orderError.message.includes("checkout_key")) {
+        // A parallel request with the same key won the race: return its order.
+        const existing = await findByCheckoutKey();
+        if (existing) return existing;
+        lastError = "Your order is already being placed. Please check My Orders.";
+        break;
+      } else if (sendKey && (orderError?.code === "PGRST204" || orderError?.code === "42703")) {
+        // checkout_key column not there yet (migration not run): save without it.
+        sendKey = false;
+      } else if (orderError?.code !== "23505") {
         lastError = orderError?.message ?? "Failed to create order";
         break;
       }
@@ -827,17 +859,11 @@ export const updateAdminProduct = createServerFn({ method: "POST" })
 export const deleteAdminProduct = createServerFn({ method: "POST" })
   .inputValidator(tokenSchema.extend({ id: z.string().uuid() }))
   .handler(async ({ data }) => {
-    console.log("[deleteAdminProduct] Starting delete for product:", data.id);
-    
-    const adminId = await assertAdmin(data.accessToken);
-    console.log("[deleteAdminProduct] Admin verified:", adminId);
-    
+    await assertAdmin(data.accessToken);
     const supabase = createServiceClient();
-    console.log("[deleteAdminProduct] Service client created");
 
     // Archive the linked stock rows first (keeps sale history intact); the
     // stock sync trigger then marks the product unavailable before it goes.
-    console.log("[deleteAdminProduct] Archiving stock items...");
     const { error: archiveError } = await supabase
       .from("stock_items")
       .update({ archived: true, updated_at: new Date().toISOString() })
@@ -847,14 +873,12 @@ export const deleteAdminProduct = createServerFn({ method: "POST" })
       throw new Error(archiveError.message);
     }
 
-    console.log("[deleteAdminProduct] Deleting product...");
     const { error } = await supabase.from("products").delete().eq("id", data.id);
     if (error) {
       console.error("[deleteAdminProduct] Delete error:", error);
       throw new Error(error.message);
     }
-    
-    console.log("[deleteAdminProduct] Delete successful");
+
     return { ok: true };
   });
 
@@ -1075,6 +1099,7 @@ export const trackOrder = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const supabase = createServiceClient();
+    await enforceRateLimit(supabase, RATE_LIMITS.track);
     const reference = data.reference.toUpperCase();
     const { data: row, error } = await supabase
       .from("orders")
@@ -1223,15 +1248,69 @@ async function verifyTelegramWebAppData(initData: string): Promise<TelegramIdent
   return { ...user.data, auth_date: authDate };
 }
 
-function telegramEmail(data: TelegramIdentity): string {
-  return data.username ? `${data.username}@telegram.local` : `tg_${data.id}@telegram.local`;
+/** Email for new Telegram accounts. Keyed on the numeric ID, which never changes. */
+function telegramEmail(telegramId: number): string {
+  return `tg_${telegramId}@telegram.local`;
 }
 
-async function telegramPassword(telegramId: number): Promise<string> {
-  const token = getEnv("TELEGRAM_AUTH_SECRET") || getTelegramLoginToken();
-  if (!token) throw new Error("Missing TELEGRAM_LOGIN_BOT_TOKEN or TELEGRAM_BOT_TOKEN");
-  const secret = await sha256(token);
-  return hmacSha256(`telegram:${telegramId}`, secret);
+/** Long random password nobody knows, so a Telegram account can't be signed into by password. */
+async function randomPassword(): Promise<string> {
+  const { randomBytes } = await import("node:crypto");
+  return randomBytes(32).toString("base64url");
+}
+
+/**
+ * Find this Telegram user's account by Telegram ID, or create one.
+ * Older accounts used `<username>@telegram.local` and a password derived from
+ * the bot token; they are found by ID too, and their password is replaced
+ * with a random one so it can no longer be derived.
+ */
+async function findOrCreateTelegramAccount(
+  serviceSupabase: SupabaseClient,
+  data: TelegramIdentity,
+  name: string,
+): Promise<string> {
+  const metadata = {
+    name,
+    telegram_id: data.id,
+    telegram_username: data.username,
+    telegram_photo: data.photo_url,
+  };
+
+  const lookup = async () => {
+    const { data: rows, error } = await serviceSupabase.rpc("telegram_auth_user", {
+      p_telegram_id: data.id,
+    });
+    if (error) throw new Error(`Telegram account lookup failed: ${error.message}`);
+    return (rows as Array<{ id: string; email: string }> | null)?.[0] ?? null;
+  };
+
+  let account = await lookup();
+  if (!account) {
+    const { error: createError } = await serviceSupabase.auth.admin.createUser({
+      email: telegramEmail(data.id),
+      password: await randomPassword(),
+      email_confirm: true,
+      user_metadata: { ...metadata, telegram_random_password: true },
+    });
+    // "already registered" means a parallel login just created it.
+    if (createError && !createError.message.toLowerCase().includes("already")) {
+      throw new Error(createError.message);
+    }
+    account = await lookup();
+    if (!account) throw new Error("Telegram login failed");
+    return account.email;
+  }
+
+  const { data: existing } = await serviceSupabase.auth.admin.getUserById(account.id);
+  const oldMetadata = existing?.user?.user_metadata ?? {};
+  const { error: updateError } = await serviceSupabase.auth.admin.updateUserById(account.id, {
+    // Replace the old derived password once; later logins keep the random one.
+    ...(oldMetadata.telegram_random_password ? {} : { password: await randomPassword() }),
+    user_metadata: { ...oldMetadata, ...metadata, telegram_random_password: true },
+  });
+  if (updateError) throw new Error(updateError.message);
+  return account.email;
 }
 
 function authUserToUser(
@@ -1256,56 +1335,31 @@ function authUserToUser(
 async function signInTelegramUser(data: TelegramIdentity): Promise<TelegramLoginResult> {
   const serviceSupabase = createServiceClient();
   const userSupabase = createUserClient();
-  const email = telegramEmail(data);
-  const password = await telegramPassword(data.id);
   const name = [data.first_name, data.last_name].filter(Boolean).join(" ");
 
-  let { data: signInData, error: signInError } = await userSupabase.auth.signInWithPassword({
-    email,
-    password,
-  });
-
-  if (signInError || !signInData.user || !signInData.session) {
-    const { error: createError } = await serviceSupabase.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: {
-        name,
-        telegram_id: data.id,
-        telegram_username: data.username,
-        telegram_photo: data.photo_url,
-      },
-    });
-
-    if (createError && !createError.message.toLowerCase().includes("already")) {
-      return { success: false, error: createError.message };
-    }
-
-    if (createError) {
-      const { data: listed } = await serviceSupabase.auth.admin.listUsers({
-        page: 1,
-        perPage: 1000,
-      });
-      const existing = listed.users.find((user) => user.email === email);
-      if (existing) {
-        await serviceSupabase.auth.admin.updateUserById(existing.id, {
-          password,
-          user_metadata: {
-            ...(existing.user_metadata ?? {}),
-            name,
-            telegram_id: data.id,
-            telegram_username: data.username,
-            telegram_photo: data.photo_url,
-          },
-        });
-      }
-    }
-
-    const retry = await userSupabase.auth.signInWithPassword({ email, password });
-    signInData = retry.data;
-    signInError = retry.error;
+  let email: string;
+  try {
+    email = await findOrCreateTelegramAccount(serviceSupabase, data, name);
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Telegram login failed",
+    };
   }
+
+  // The Telegram data is already verified, so mint a one-time login token on
+  // the server and exchange it for a session. No email is sent.
+  const { data: link, error: linkError } = await serviceSupabase.auth.admin.generateLink({
+    type: "magiclink",
+    email,
+  });
+  if (linkError || !link?.properties?.hashed_token) {
+    return { success: false, error: linkError?.message || "Telegram login failed" };
+  }
+  const { data: signInData, error: signInError } = await userSupabase.auth.verifyOtp({
+    token_hash: link.properties.hashed_token,
+    type: "magiclink",
+  });
 
   if (signInError || !signInData.user || !signInData.session) {
     return { success: false, error: signInError?.message || "Telegram login failed" };

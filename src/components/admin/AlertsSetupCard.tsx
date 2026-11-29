@@ -66,7 +66,7 @@ export function AlertsSetupCard() {
     setBusy("summary");
     try {
       const result = await sendDailySummaryNow({ data: { accessToken: await getSupabaseAccessToken() } });
-      if (result.ok) toast.success("Summary sent. It also goes out every evening at 21:00 when CRON_SECRET is set.");
+      if (result.ok) toast.success("Summary sent. It also goes out every night at 00:00 when CRON_SECRET is set.");
       else toast.error(result.reason ?? "Could not send the summary");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not send the summary");

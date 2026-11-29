@@ -1,11 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { pageMeta } from "@/lib/seo";
 import { useQuery } from "@tanstack/react-query";
 import { HelpCircle } from "lucide-react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 
 export const Route = createFileRoute("/faq")({
-  head: () => ({ meta: [{ title: "FAQ — BillieGrace Closet" }] }),
+  head: () =>
+    pageMeta({
+      title: "FAQ — BillieGrace Closet",
+      description: "Answers about ordering, payment, delivery and returns at BillieGrace Closet.",
+      path: "/faq",
+    }),
   component: FaqPage,
 });
 
@@ -18,12 +29,52 @@ interface Faq {
 }
 
 const STATIC_FAQS: Faq[] = [
-  { id: "1", question: "What is BillieGrace Closet?", answer: "BillieGrace Closet is an activewear and everyday essentials brand for women, delivered across Cambodia.", category: "General", sort_order: 1 },
-  { id: "2", question: "How do I pay?", answer: "We accept Cash on Delivery (COD) — pay when your order arrives.", category: "Payment", sort_order: 1 },
-  { id: "3", question: "How long does delivery take?", answer: "Standard delivery within Phnom Penh is 1–2 business days. Provincial orders take 3–5 business days.", category: "Delivery", sort_order: 1 },
-  { id: "4", question: "Can I return a product?", answer: "We accept returns within 7 days of delivery if the product is unused and in original packaging. Contact us via Telegram to initiate a return.", category: "Returns", sort_order: 1 },
-  { id: "5", question: "How do I know my size?", answer: "Check the size guide on each product page. If you're between sizes, we recommend sizing up for a relaxed fit.", category: "Products", sort_order: 1 },
-  { id: "6", question: "How do I track my order?", answer: "Visit our Order Tracking page and enter your order ID to see your order status.", category: "Orders", sort_order: 1 },
+  {
+    id: "1",
+    question: "What is BillieGrace Closet?",
+    answer:
+      "BillieGrace Closet is an activewear and everyday essentials brand for women, delivered across Cambodia.",
+    category: "General",
+    sort_order: 1,
+  },
+  {
+    id: "2",
+    question: "How do I pay?",
+    answer: "We accept Cash on Delivery (COD) — pay when your order arrives.",
+    category: "Payment",
+    sort_order: 1,
+  },
+  {
+    id: "3",
+    question: "How long does delivery take?",
+    answer:
+      "Standard delivery within Phnom Penh is 1–2 business days. Provincial orders take 3–5 business days.",
+    category: "Delivery",
+    sort_order: 1,
+  },
+  {
+    id: "4",
+    question: "Can I return a product?",
+    answer:
+      "We accept returns within 7 days of delivery if the product is unused and in original packaging. Contact us via Telegram to initiate a return.",
+    category: "Returns",
+    sort_order: 1,
+  },
+  {
+    id: "5",
+    question: "How do I know my size?",
+    answer:
+      "Check the size guide on each product page. If you're between sizes, we recommend sizing up for a relaxed fit.",
+    category: "Products",
+    sort_order: 1,
+  },
+  {
+    id: "6",
+    question: "How do I track my order?",
+    answer: "Visit our Order Tracking page and enter your order ID to see your order status.",
+    category: "Orders",
+    sort_order: 1,
+  },
 ];
 
 async function fetchFaqs(): Promise<Faq[]> {

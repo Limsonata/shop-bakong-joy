@@ -8,24 +8,94 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useCartStore } from "@/stores/cartStore";
-import { getProductByHandle } from "@/lib/productStore";
+import { getProductByHandle, type Product } from "@/lib/productStore";
+import {
+  NOINDEX,
+  SITE_NAME,
+  absoluteUrl,
+  jsonLdScript,
+  metaDescription,
+  pageMeta,
+  DEFAULT_OG_IMAGE,
+  shareableImages,
+} from "@/lib/seo";
 import { toast } from "sonner";
 
+function productHead(product: Product | null | undefined) {
+  if (!product) {
+    return { meta: [{ title: `Product not found — ${SITE_NAME}` }, NOINDEX] };
+  }
+  const path = `/product/${product.handle}`;
+  const description = metaDescription(
+    product.description,
+    `${product.title} from ${SITE_NAME}. Delivered across Cambodia.`,
+  );
+  const base = pageMeta({
+    title: `${product.title} — ${SITE_NAME}`,
+    description,
+    path,
+    image: shareableImages(product.images)[0],
+    type: "product",
+  });
+  const inStock = product.variants.some((v) => v.availableForSale);
+  return {
+    ...base,
+    meta: [
+      ...base.meta,
+      { property: "product:price:amount", content: product.price.amount },
+      { property: "product:price:currency", content: product.price.currencyCode },
+    ],
+    scripts: [
+      jsonLdScript({
+        "@context": "https://schema.org",
+        "@type": "Product",
+        name: product.title,
+        description,
+        image: shareableImages(product.images).length
+          ? shareableImages(product.images)
+          : [DEFAULT_OG_IMAGE],
+        sku: product.id,
+        url: absoluteUrl(path),
+        ...(product.productType ? { category: product.productType } : {}),
+        brand: { "@type": "Brand", name: SITE_NAME },
+        offers: {
+          "@type": "Offer",
+          url: absoluteUrl(path),
+          price: product.price.amount,
+          priceCurrency: product.price.currencyCode,
+          availability: inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+        },
+      }),
+    ],
+  };
+}
+
 export const Route = createFileRoute("/product/$handle")({
-  head: ({ params }) => ({ meta: [{ title: `${params.handle} — BillieGrace Closet` }] }),
+  // Load on the server too, so the first HTML (what search engines and link
+  // previews read) already has the product and its meta tags.
+  loader: async ({ params }) => {
+    try {
+      return { product: await getProductByHandle(params.handle) };
+    } catch {
+      return { product: null };
+    }
+  },
+  head: ({ loaderData }) => productHead(loaderData?.product),
   component: ProductDetail,
 });
 
 function ProductDetail() {
   const { handle } = Route.useParams();
+  const { product: loaded } = Route.useLoaderData() as { product: Product | null };
   const addItem = useCartStore((s) => s.addItem);
   const isLoading = useCartStore((s) => s.isLoading);
   const [variantIdx, setVariantIdx] = useState(0);
   const [added, setAdded] = useState(false);
 
-  const { data, isLoading: qLoading } = useQuery({
+  const { data, isLoading: qLoading } = useQuery<Product | null>({
     queryKey: ["product", handle],
     queryFn: () => getProductByHandle(handle),
+    initialData: loaded ?? undefined,
   });
 
   const variant = useMemo(() => data?.variants[variantIdx], [data, variantIdx]);

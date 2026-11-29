@@ -7,23 +7,27 @@ import { HomeHeroRail } from "@/components/site/HomeHeroRail";
 import { getProducts, getCollections } from "@/lib/productStore";
 import { getSiteContent, DEFAULT_SITE_CONTENT } from "@/lib/siteContent";
 import { motion } from "framer-motion";
+import { SITE_NAME, SITE_URL, absoluteUrl, jsonLdScript, pageMeta } from "@/lib/seo";
+
+const HOME_DESCRIPTION =
+  "Shop BillieGrace Closet: leggings, sports bras, sets and everyday essentials designed for women. New drops weekly, delivered across Cambodia.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
-    meta: [
-      { title: "BillieGrace Closet — Modern Essentials for Women" },
-      {
-        name: "description",
-        content:
-          "Shop BillieGrace Closet: leggings, sports bras, sets and everyday essentials designed for women. New drops weekly, delivered across Cambodia.",
-      },
-      { property: "og:title", content: "BillieGrace Closet — Modern Essentials for Women" },
-      {
-        property: "og:description",
-        content:
-          "Activewear and everyday essentials designed for women. New arrivals dropping weekly.",
-      },
-      { property: "og:type", content: "website" },
+    ...pageMeta({
+      title: "BillieGrace Closet — Modern Essentials for Women",
+      description: HOME_DESCRIPTION,
+      path: "/",
+    }),
+    scripts: [
+      jsonLdScript({
+        "@context": "https://schema.org",
+        "@type": "OnlineStore",
+        name: SITE_NAME,
+        url: SITE_URL,
+        logo: absoluteUrl("/logo.png"),
+        areaServed: "KH",
+      }),
     ],
   }),
   component: Index,

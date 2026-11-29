@@ -387,32 +387,36 @@ export async function syncOrderWithPos(
   orderId: string,
   status: OrderStatusDb,
 ): Promise<void> {
-  const { data: existingSale, error: saleError } = await supabase
+  // An order can have an old cancelled sale plus a live one (cancelled, then
+  // paid again), so use the live sale when there is one.
+  const { data: linkedSales, error: saleError } = await supabase
     .from("sales")
     .select("id, status")
     .eq("order_id", orderId)
-    .maybeSingle();
+    .order("created_at", { ascending: false });
   if (saleError) throw new Error(saleError.message);
+  const liveSale = (linkedSales ?? []).find((sale) => sale.status === "confirmed") ?? null;
 
   if (status === "cancelled") {
-    if (existingSale && existingSale.status !== "cancelled") {
-      const { error } = await supabase.rpc("cancel_sale", { target_sale: existingSale.id });
+    if (liveSale) {
+      const { error } = await supabase.rpc("cancel_sale", { target_sale: liveSale.id });
       if (error) throw new Error(error.message);
     }
     return;
   }
 
-  if ((status === "shipped" || status === "done") && existingSale) {
+  if ((status === "shipped" || status === "done") && liveSale) {
     const { error } = await supabase
       .from("sales")
       .update({ delivery_status: status === "shipped" ? "sent" : "delivered" })
-      .eq("id", existingSale.id);
+      .eq("id", liveSale.id);
     if (error) throw new Error(error.message);
     return;
   }
 
   // Only paid / done create a sale (pending and shipped do not).
-  if ((status !== "paid" && status !== "done") || existingSale) return;
+  // record_online_sale also locks per order, so two callers can't both add one.
+  if ((status !== "paid" && status !== "done") || liveSale) return;
 
   const order = await getOrder(supabase, orderId);
   const lines = await buildSaleLines(supabase, order.items ?? []);
@@ -601,6 +605,8 @@ export async function markOrderPaidByKhqr(
   } catch (syncError) {
     syncProblem = syncError instanceof Error ? syncError.message : String(syncError);
     console.error("[markOrderPaidByKhqr] POS sync failed:", syncProblem);
+    const { reportServerError } = await import("./monitoring");
+    await reportServerError(syncError, { area: "khqr-paid-pos-sync", extra: { orderId: order.id } });
   }
 
   const ref = orderRef(order);

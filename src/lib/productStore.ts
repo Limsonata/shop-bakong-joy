@@ -198,18 +198,10 @@ export async function updateProduct(id: string, input: ProductInput): Promise<Pr
 }
 
 export async function deleteProduct(id: string): Promise<boolean> {
-  try {
-    const accessToken = await getSupabaseAccessToken();
-    console.log("[deleteProduct] Access token exists:", !!accessToken);
-    console.log("[deleteProduct] Product ID:", id);
-    const result = await deleteAdminProduct({ data: { accessToken, id } });
-    console.log("[deleteProduct] Success:", result);
-    return true;
-  } catch (error) {
-    console.error("[deleteProduct] Failed:", error);
-    // Re-throw so the UI can show the actual error message
-    throw error;
-  }
+  const accessToken = await getSupabaseAccessToken();
+  // Errors are re-thrown so the UI can show the actual message.
+  await deleteAdminProduct({ data: { accessToken, id } });
+  return true;
 }
 
 // ---------- Collection CRUD ----------

@@ -19,6 +19,7 @@ import {
   type ProductInput,
   type ProductVariantInput,
 } from "@/lib/productStore";
+import { uploadSiteMedia } from "@/lib/mediaUpload";
 
 interface Props {
   initial?: Product;
@@ -93,22 +94,27 @@ export function ProductForm({ initial, onSubmit, submitLabel }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setIsUploading(true);
-    let pending = files.length;
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const url = ev.target?.result as string;
-        setImages((prev) => [...prev, url]);
-        pending -= 1;
-        if (pending === 0) setIsUploading(false);
-      };
-      reader.readAsDataURL(file);
-    });
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  // Photos go to Cloudinary (or Supabase Storage) and only the URL is saved.
+  // Saving them as base64 text made every product page several hundred KB.
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
+    if (files.length === 0) return;
+    setIsUploading(true);
+    setUploadError(null);
+    try {
+      // One at a time keeps the photos in the order they were picked.
+      for (const file of files) {
+        const { url } = await uploadSiteMedia(file);
+        setImages((prev) => [...prev, url]);
+      }
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "Photo upload failed");
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const removeImage = (index: number) => {
@@ -198,7 +204,7 @@ export function ProductForm({ initial, onSubmit, submitLabel }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || isUploading) return;
 
     const priceNumber = Number.parseFloat(price);
     if (Number.isNaN(priceNumber) || priceNumber < 0) return;
@@ -462,7 +468,10 @@ export function ProductForm({ initial, onSubmit, submitLabel }: Props) {
             </p>
           )}
           {variants.map((v, i) => (
-            <div key={i} className="grid grid-cols-2 items-end gap-3 rounded-md border p-3 sm:grid-cols-6">
+            <div
+              key={i}
+              className="grid grid-cols-2 items-end gap-3 rounded-md border p-3 sm:grid-cols-6"
+            >
               <div className="space-y-1">
                 <Label className="text-xs">Size</Label>
                 <Input
@@ -594,7 +603,8 @@ export function ProductForm({ initial, onSubmit, submitLabel }: Props) {
             </p>
           )}
 
-          {isUploading && <p className="text-xs text-muted-foreground">Loading photos...</p>}
+          {isUploading && <p className="text-xs text-muted-foreground">Uploading photos...</p>}
+          {uploadError && <p className="text-xs text-destructive">{uploadError}</p>}
 
           <div className="flex gap-2">
             <Input

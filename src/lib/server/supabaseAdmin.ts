@@ -24,3 +24,10 @@ export function createServiceClient(): SupabaseClient {
 export function shopToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Phnom_Penh" }).format(new Date());
 }
+
+/** The previous shop-local date (YYYY-MM-DD). */
+export function shopYesterday(today = shopToday()): string {
+  const date = new Date(`${today}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}

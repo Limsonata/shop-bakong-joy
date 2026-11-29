@@ -125,13 +125,13 @@ const MONO = 'Menlo, "Courier New", ui-monospace, monospace';
 const SERIF = 'Georgia, "Times New Roman", serif';
 /** Thermal heads print thin strokes faintly, so all text is bold and pure black. */
 const FONT = {
-  body: `bold 19px ${MONO}`,
-  small: `bold 16px ${MONO}`,
-  head: `bold 17px ${MONO}`,
-  brand: `bold 46px ${SERIF}`,
-  monogram: `bold 32px ${SERIF}`,
-  totalLabel: `bold 34px ${SERIF}`,
-  totalValue: `bold 30px ${MONO}`,
+  body: `bold 20px ${MONO}`,
+  small: `bold 17px ${MONO}`,
+  head: `bold 18px ${MONO}`,
+  brand: `bold 47px ${SERIF}`,
+  monogram: `bold 33px ${SERIF}`,
+  totalLabel: `bold 35px ${SERIF}`,
+  totalValue: `bold 31px ${MONO}`,
 };
 
 /** Code 39 patterns: 9 elements (bar, space, bar...), 1 = wide. */

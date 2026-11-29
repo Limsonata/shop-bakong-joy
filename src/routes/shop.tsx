@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { pageMeta } from "@/lib/seo";
 import { useQuery } from "@tanstack/react-query";
 import { useState, useMemo, useEffect } from "react";
 import { z } from "zod";
@@ -23,7 +24,13 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute("/shop")({
   validateSearch: searchSchema,
-  head: () => ({ meta: [{ title: "Shop — BillieGrace Closet" }] }),
+  head: () =>
+    pageMeta({
+      title: "Shop — BillieGrace Closet",
+      description:
+        "Shop leggings, sports bras, sets and everyday essentials for women. Delivered across Cambodia.",
+      path: "/shop",
+    }),
   component: ShopPage,
 });
 

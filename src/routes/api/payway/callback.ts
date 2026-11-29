@@ -35,7 +35,8 @@ export const Route = createFileRoute("/api/payway/callback")({
         } catch {
           return json({ ok: false, error: "Bad body" }, 400);
         }
-        if (!tranId || tranId.length > 20) return json({ ok: false, error: "Missing tran_id" }, 400);
+        if (!tranId || tranId.length > 20)
+          return json({ ok: false, error: "Missing tran_id" }, 400);
 
         try {
           const { orderIdForTranId, refreshKhqrPayment } = await import("@/lib/server/payments");
@@ -46,6 +47,8 @@ export const Route = createFileRoute("/api/payway/callback")({
           return json({ ok: true, state: result.state });
         } catch (error) {
           console.error("[PayWay callback]", error);
+          const { reportServerError } = await import("@/lib/server/monitoring");
+          await reportServerError(error, { area: "payway-callback", extra: { tranId } });
           // Non-2xx lets ABA retry; polling from the checkout page is the backup.
           return json({ ok: false }, 500);
         }

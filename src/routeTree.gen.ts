@@ -14,8 +14,10 @@ import { Route as AccountRouteImport } from './routes/account'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OrdersRouteImport } from './routes/orders'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SetsRouteImport } from './routes/sets'
 import { Route as ShopRouteImport } from './routes/shop'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminCategoriesRouteImport } from './routes/admin/categories'
@@ -67,6 +69,11 @@ const OrdersRoute = OrdersRouteImport.update({
   path: '/orders',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SetsRoute = SetsRouteImport.update({
   id: '/sets',
   path: '/sets',
@@ -75,6 +82,11 @@ const SetsRoute = SetsRouteImport.update({
 const ShopRoute = ShopRouteImport.update({
   id: '/shop',
   path: '/shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TrackRoute = TrackRouteImport.update({
@@ -209,8 +221,10 @@ export interface FileRoutesByFullPath {
   '/faq': typeof FaqRoute
   '/login': typeof LoginRoute
   '/orders': typeof OrdersRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sets': typeof SetsRoute
   '/shop': typeof ShopRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/content': typeof AdminContentRoute
@@ -243,8 +257,10 @@ export interface FileRoutesByTo {
   '/faq': typeof FaqRoute
   '/login': typeof LoginRoute
   '/orders': typeof OrdersRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sets': typeof SetsRoute
   '/shop': typeof ShopRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/content': typeof AdminContentRoute
@@ -278,8 +294,10 @@ export interface FileRoutesById {
   '/faq': typeof FaqRoute
   '/login': typeof LoginRoute
   '/orders': typeof OrdersRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sets': typeof SetsRoute
   '/shop': typeof ShopRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/content': typeof AdminContentRoute
@@ -314,8 +332,10 @@ export interface FileRouteTypes {
     | '/faq'
     | '/login'
     | '/orders'
+    | '/robots.txt'
     | '/sets'
     | '/shop'
+    | '/sitemap.xml'
     | '/track'
     | '/admin/categories'
     | '/admin/content'
@@ -348,8 +368,10 @@ export interface FileRouteTypes {
     | '/faq'
     | '/login'
     | '/orders'
+    | '/robots.txt'
     | '/sets'
     | '/shop'
+    | '/sitemap.xml'
     | '/track'
     | '/admin/categories'
     | '/admin/content'
@@ -382,8 +404,10 @@ export interface FileRouteTypes {
     | '/faq'
     | '/login'
     | '/orders'
+    | '/robots.txt'
     | '/sets'
     | '/shop'
+    | '/sitemap.xml'
     | '/track'
     | '/admin/categories'
     | '/admin/content'
@@ -417,8 +441,10 @@ export interface RootRouteChildren {
   FaqRoute: typeof FaqRoute
   LoginRoute: typeof LoginRoute
   OrdersRoute: typeof OrdersRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   SetsRoute: typeof SetsRoute
   ShopRoute: typeof ShopRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TrackRoute: typeof TrackRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
   AdminContentRoute: typeof AdminContentRoute
@@ -481,6 +507,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sets': {
       id: '/sets'
       path: '/sets'
@@ -493,6 +526,13 @@ declare module '@tanstack/react-router' {
       path: '/shop'
       fullPath: '/shop'
       preLoaderRoute: typeof ShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/track': {
@@ -693,8 +733,10 @@ const rootRouteChildren: RootRouteChildren = {
   FaqRoute: FaqRoute,
   LoginRoute: LoginRoute,
   OrdersRoute: OrdersRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   SetsRoute: SetsRoute,
   ShopRoute: ShopRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   TrackRoute: TrackRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
   AdminContentRoute: AdminContentRoute,

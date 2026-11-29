@@ -17,24 +17,88 @@ import {
   setCurrency,
   setImages,
   setToProductEdge,
+  type ResolvedProductSet,
 } from "@/lib/setStore";
 import { discountLabel, formatSetMoney } from "@/lib/setPricing";
+import {
+  NOINDEX,
+  SITE_NAME,
+  absoluteUrl,
+  jsonLdScript,
+  metaDescription,
+  pageMeta,
+  DEFAULT_OG_IMAGE,
+  shareableImages,
+} from "@/lib/seo";
+
+function setHead(set: ResolvedProductSet | null | undefined) {
+  if (!set) return { meta: [{ title: `Set not found — ${SITE_NAME}` }, NOINDEX] };
+  const path = `/set/${set.handle}`;
+  const images = setImages(set);
+  const description = metaDescription(
+    set.description,
+    `${set.title}: a ${SITE_NAME} set, delivered across Cambodia.`,
+  );
+  const price = priceResolvedSet(set).total.toFixed(2);
+  const currency = setCurrency(set);
+  const base = pageMeta({
+    title: `${set.title} — Sets — ${SITE_NAME}`,
+    description,
+    path,
+    image: shareableImages(images)[0],
+    type: "product",
+  });
+  return {
+    ...base,
+    scripts: [
+      jsonLdScript({
+        "@context": "https://schema.org",
+        "@type": "Product",
+        name: set.title,
+        description,
+        image: shareableImages(images).length ? shareableImages(images) : [DEFAULT_OG_IMAGE],
+        sku: set.id,
+        url: absoluteUrl(path),
+        brand: { "@type": "Brand", name: SITE_NAME },
+        offers: {
+          "@type": "Offer",
+          url: absoluteUrl(path),
+          price,
+          priceCurrency: currency,
+          availability: isSetAvailable(set)
+            ? "https://schema.org/InStock"
+            : "https://schema.org/OutOfStock",
+        },
+      }),
+    ],
+  };
+}
 
 export const Route = createFileRoute("/set/$handle")({
-  head: ({ params }) => ({ meta: [{ title: `${params.handle} — Sets — BillieGrace Closet` }] }),
+  // Server-side load so the first HTML has the set and its meta tags.
+  loader: async ({ params }) => {
+    try {
+      return { set: await getProductSetByHandle(params.handle) };
+    } catch {
+      return { set: null };
+    }
+  },
+  head: ({ loaderData }) => setHead(loaderData?.set),
   component: SetDetail,
 });
 
 function SetDetail() {
   const { handle } = Route.useParams();
+  const { set: loaded } = Route.useLoaderData() as { set: ResolvedProductSet | null };
   const addItem = useCartStore((s) => s.addItem);
   const [choices, setChoices] = useState<Record<number, string>>({});
   const [added, setAdded] = useState(false);
   const [imageIdx, setImageIdx] = useState(0);
 
-  const { data: set, isLoading } = useQuery({
+  const { data: set, isLoading } = useQuery<ResolvedProductSet | null>({
     queryKey: ["set", handle],
     queryFn: () => getProductSetByHandle(handle),
+    initialData: loaded ?? undefined,
   });
 
   useEffect(() => {

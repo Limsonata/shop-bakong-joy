@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { NOINDEX } from "@/lib/seo";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Mail, Eye, EyeOff, CheckCircle2 } from "lucide-react";
@@ -17,7 +18,7 @@ import { Logo } from "@/components/site/Logo";
 import type { TelegramUser } from "@/lib/telegramAuth";
 
 export const Route = createFileRoute("/login")({
-  head: () => ({ meta: [{ title: "Sign In — BillieGrace Closet" }] }),
+  head: () => ({ meta: [{ title: "Sign In — BillieGrace Closet" }, NOINDEX] }),
   component: LoginPage,
 });
 

@@ -3,10 +3,11 @@
  * - Hashed build assets and icons: cache first (they never change for a given URL)
  * - Everything else (API calls, server functions, Supabase, non-GET): untouched, never cached
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const PAGES = `pages-${VERSION}`;
 const STATIC = `static-${VERSION}`;
 const PRECACHE = ["/offline.html", "/icons/icon-192.png", "/Billie.svg"];
+const PRIVATE_PAGES = ["/account", "/orders", "/track", "/pay", "/checkout", "/login"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -37,6 +38,9 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api") || url.pathname.startsWith("/_serverFn")) return;
   // Order data and the back office must always be live.
   if (url.pathname.startsWith("/admin")) return;
+  // Pages with personal data are never cached, so the next person on a
+  // shared phone can't open them offline.
+  if (PRIVATE_PAGES.some((p) => url.pathname === p || url.pathname.startsWith(`${p}/`))) return;
 
   if (request.mode === "navigate") {
     event.respondWith(

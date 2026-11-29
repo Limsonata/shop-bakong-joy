@@ -54,7 +54,11 @@ export const Route = createFileRoute("/api/telegram/webhook")({
           await answer("Unknown button");
           return ok();
         }
-        const [, status, orderId] = match as unknown as [string, "paid" | "shipped" | "done", string];
+        const [, status, orderId] = match as unknown as [
+          string,
+          "paid" | "shipped" | "done",
+          string,
+        ];
 
         try {
           const { createServiceClient } = await import("@/lib/server/supabaseAdmin");
@@ -78,6 +82,11 @@ export const Route = createFileRoute("/api/telegram/webhook")({
             order = await lifecycle.applyOrderStatus(supabase, orderId, status, `Telegram: ${who}`);
           } catch (error) {
             warning = error instanceof Error ? error.message : String(error);
+            const { reportServerError } = await import("@/lib/server/monitoring");
+            await reportServerError(error, {
+              area: "telegram-webhook",
+              extra: { orderId, status },
+            });
             order = await lifecycle.getOrder(supabase, orderId);
           }
 
@@ -102,6 +111,8 @@ export const Route = createFileRoute("/api/telegram/webhook")({
           await answer(warning ? "Saved, with a warning" : "Done");
         } catch (error) {
           console.error("[Telegram webhook]", error);
+          const { reportServerError } = await import("@/lib/server/monitoring");
+          await reportServerError(error, { area: "telegram-webhook" });
           await answer(error instanceof Error ? error.message.slice(0, 180) : "Failed");
         }
         return ok();

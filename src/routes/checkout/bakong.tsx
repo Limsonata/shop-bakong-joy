@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { NOINDEX } from "@/lib/seo";
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
 import { ArrowLeft, Banknote, CheckCircle2, Copy, Download, Loader2, MapPin, Navigation, QrCode, Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -201,9 +202,18 @@ function LocationPicker({
 }
 
 export const Route = createFileRoute("/checkout/bakong")({
-  head: () => ({ meta: [{ title: "Checkout - BillieGrace Closet" }] }),
+  head: () => ({ meta: [{ title: "Checkout — BillieGrace Closet" }, NOINDEX] }),
   component: Checkout,
 });
+
+function newCheckoutKey(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  // Old browsers: random v4-style UUID.
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
 
 function Checkout() {
   const items = useCartStore((state) => state.items);
@@ -212,6 +222,9 @@ function Checkout() {
   const navigate = useNavigate();
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  // One key per checkout attempt, so a repeated request returns the same order.
+  const checkoutKeyRef = useRef(newCheckoutKey());
   // "qr" = real KHQR via ABA PayWay when it is set up, else the static ABA QR.
   const [payMethod, setPayMethod] = useState<"qr" | "cod">("qr");
   const [khqrEnabled, setKhqrEnabled] = useState<boolean | null>(null);
@@ -257,12 +270,21 @@ function Checkout() {
     [items],
   );
 
+  // A different cart or payment method is a new attempt with a new key.
+  useEffect(() => {
+    checkoutKeyRef.current = newCheckoutKey();
+  }, [orderItems, payMethod]);
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    // A ref, not state: state only changes after a re-render, so a fast
+    // double tap (or Enter + click) would otherwise send two orders.
+    if (submittingRef.current) return;
     if (items.length === 0) { toast.error("Your cart is empty"); return; }
     if (!formData.address) { toast.error("Please enter a delivery location"); return; }
 
     const hasPin = formData.lat !== 0 && formData.lng !== 0;
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const order = await createOrder({
@@ -273,8 +295,10 @@ function Checkout() {
           : formData.address,
         paymentMethod: payMethod === "cod" ? "cod" : khqrEnabled ? "khqr" : "aba_manual",
         items: orderItems,
+        checkoutKey: checkoutKeyRef.current,
       });
       clearCart();
+      checkoutKeyRef.current = newCheckoutKey();
       if (order.paymentMethod === "khqr") {
         // Real KHQR: show the QR with the exact amount and wait for the bank.
         void navigate({ to: "/pay/$orderId", params: { orderId: order.id } });
@@ -286,6 +310,7 @@ function Checkout() {
       console.error(error);
       toast.error(error instanceof Error ? error.message : "Failed to place order");
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

@@ -7,8 +7,27 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config/dist/index.js";
 import path from "path";
 import { fileURLToPath } from "url";
+import type { Plugin } from "vite";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const asyncHooksPolyfill = path.resolve(__dirname, "src/polyfills/async_hooks.ts");
+
+/**
+ * Browser only: swap node:async_hooks for the polyfill. The server must keep
+ * Node's real AsyncLocalStorage, which keeps each request's data separate;
+ * the polyfill has one shared slot, so overlapping requests could read each
+ * other's headers.
+ */
+const clientAsyncHooksPolyfill: Plugin = {
+  name: "client-async-hooks-polyfill",
+  enforce: "pre",
+  resolveId(id) {
+    if (id === "node:async_hooks" && this.environment?.name === "client") {
+      return asyncHooksPolyfill;
+    }
+    return null;
+  },
+};
 
 export default defineConfig({
   nitro: {
@@ -53,14 +72,10 @@ export default defineConfig({
       ],
       esbuildOptions: {
         alias: {
-          "node:async_hooks": path.resolve(__dirname, "src/polyfills/async_hooks.ts"),
+          "node:async_hooks": asyncHooksPolyfill,
         },
       },
     },
-    resolve: {
-      alias: {
-        "node:async_hooks": path.resolve(__dirname, "src/polyfills/async_hooks.ts"),
-      },
-    },
+    plugins: [clientAsyncHooksPolyfill],
   },
 });

@@ -64,6 +64,8 @@ export interface CreateOrderInput {
   address: string;
   paymentMethod: PaymentMethod;
   items: OrderItem[];
+  /** Random id for this checkout attempt; sending it twice returns the same order. */
+  checkoutKey?: string;
 }
 
 const time = (value: string | null | undefined) => (value ? new Date(value).getTime() : null);
@@ -120,6 +122,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       phone: input.phone,
       address: input.address,
       paymentMethod: input.paymentMethod,
+      checkoutKey: input.checkoutKey ?? null,
       items: input.items.map((item) =>
         item.setId
           ? { setId: item.setId, setChoices: item.setChoices ?? [], quantity: item.quantity }
@@ -223,7 +226,14 @@ export async function getOrderPosStates(orders: Order[]): Promise<Map<string, Or
     .not("order_id", "is", null)
     .limit(2000);
   if (error) throw new Error(`Failed to load POS sales: ${error.message}`);
-  const byOrder = new Map(((data ?? []) as OrderSaleRow[]).map((row) => [row.order_id, row]));
+  // Prefer the live sale when an order has an old cancelled one as well.
+  const byOrder = new Map<string, OrderSaleRow>();
+  for (const row of (data ?? []) as OrderSaleRow[]) {
+    const current = byOrder.get(row.order_id);
+    if (!current || (current.status !== "confirmed" && row.status === "confirmed")) {
+      byOrder.set(row.order_id, row);
+    }
+  }
 
   for (const order of orders) {
     const sale = byOrder.get(order.id);

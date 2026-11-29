@@ -1,4 +1,4 @@
-// Server-only: the evening Telegram summary (sales, cash, low stock, deliveries
+// Server-only: the nightly Telegram summary (sales, cash, low stock, deliveries
 // still to send, money owed) plus a JSON backup of the shop's data.
 // Runs from the Vercel cron at /api/cron/daily-summary, or on demand from Reports.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -232,12 +232,12 @@ export async function buildBackup(supabase: SupabaseClient): Promise<string> {
   );
 }
 
-/** Send tonight's summary and the backup file to every admin chat. */
+/** Send the summary and backup for `date` (default today) to every admin chat. */
 export async function sendDailySummary(
   supabase: SupabaseClient,
-  options: { backup?: boolean } = {},
+  options: { backup?: boolean; date?: string } = {},
 ): Promise<{ summary: boolean; backup: boolean | null }> {
-  const date = shopToday();
+  const date = options.date ?? shopToday();
   const summary = await sendAdminTelegram(await buildDailySummary(supabase, date));
   let backup: boolean | null = null;
   if (options.backup !== false) {

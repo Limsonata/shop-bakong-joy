@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { pageMeta } from "@/lib/seo";
 import { useQuery } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -6,7 +7,12 @@ import { SetCard } from "@/components/site/SetCard";
 import { getProductSets } from "@/lib/setStore";
 
 export const Route = createFileRoute("/sets")({
-  head: () => ({ meta: [{ title: "Sets — BillieGrace Closet" }] }),
+  head: () =>
+    pageMeta({
+      title: "Sets — BillieGrace Closet",
+      description: "Matching BillieGrace Closet sets at a bundle price. Delivered across Cambodia.",
+      path: "/sets",
+    }),
   component: SetsPage,
 });
 

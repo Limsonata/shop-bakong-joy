@@ -110,6 +110,18 @@ async function logoutSupabase(): Promise<void> {
   await supabase.auth.signOut();
   setCachedUser(null);
   clearAllCartStorage();
+  await clearCachedPages();
+}
+
+/** Drop the service worker's saved pages so nothing from this session is left behind. */
+async function clearCachedPages(): Promise<void> {
+  if (typeof caches === "undefined") return;
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith("pages-")).map((k) => caches.delete(k)));
+  } catch {
+    // Cache storage can be unavailable (private mode); logging out still works.
+  }
 }
 
 async function getCurrentUserSupabase(): Promise<User | null> {

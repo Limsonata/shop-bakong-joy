@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { NOINDEX } from "@/lib/seo";
 import { useEffect, useState } from "react";
 import { Package, ShoppingBag, ArrowRight, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -10,7 +11,7 @@ import { PAYMENT_METHOD_LABEL, statusFor } from "@/lib/orderStatus";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/orders")({
-  head: () => ({ meta: [{ title: "My Orders" }] }),
+  head: () => ({ meta: [{ title: "My Orders — BillieGrace Closet" }, NOINDEX] }),
   component: MyOrdersPage,
 });
 

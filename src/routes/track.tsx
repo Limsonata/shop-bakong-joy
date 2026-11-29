@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { NOINDEX } from "@/lib/seo";
 import { useState } from "react";
 import { Search, Package, CheckCircle2, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { PAYMENT_METHOD_LABEL, statusFor } from "@/lib/orderStatus";
 import type { OrderStatus, PaymentMethod } from "@/lib/orderStore";
 
 export const Route = createFileRoute("/track")({
-  head: () => ({ meta: [{ title: "Track Order — BillieGrace Closet" }] }),
+  head: () => ({ meta: [{ title: "Track Order — BillieGrace Closet" }, NOINDEX] }),
   validateSearch: (search: Record<string, unknown>): { ref?: string } => ({
     ref: typeof search.ref === "string" ? search.ref : undefined,
   }),

@@ -7,6 +7,7 @@ import {
   useRouterState,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
@@ -19,6 +20,7 @@ import { FloatingVideoWidget } from "@/components/site/FloatingVideoWidget";
 import { MobileTabBar } from "@/components/site/MobileTabBar";
 import { InstallPrompt } from "@/components/site/InstallPrompt";
 import { useCartSync } from "@/hooks/useCartSync";
+import { DEFAULT_OG_IMAGE, SITE_NAME } from "@/lib/seo";
 
 function NotFoundComponent() {
   return (
@@ -42,7 +44,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
 
@@ -102,8 +104,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "Activewear and everyday essentials designed for women. New arrivals dropping weekly.",
       },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-      { name: "twitter:site", content: "@Lovable" },
+      { property: "og:site_name", content: SITE_NAME },
+      { property: "og:image", content: DEFAULT_OG_IMAGE },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       {

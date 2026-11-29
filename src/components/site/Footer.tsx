@@ -1,7 +1,19 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Facebook,
+  Globe,
+  Instagram,
+  Linkedin,
+  Mail,
+  MapPin,
+  Phone,
+  Twitter,
+  Youtube,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/site/Logo";
 import { getSiteContent, DEFAULT_SITE_CONTENT } from "@/lib/siteContent";
@@ -31,6 +43,35 @@ const paymentMethods = ["Visa", "Mastercard", "Amex", "PayPal", "Apple Pay", "AB
 
 const linkClass =
   "text-[13px] font-light tracking-wide text-black transition-colors duration-300 hover:text-black/60";
+
+function TikTokIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M16.6 5.82a4.28 4.28 0 0 1-1.06-2.82h-3.16v12.5a2.58 2.58 0 0 1-2.59 2.42 2.58 2.58 0 0 1-2.42-2.58 2.58 2.58 0 0 1 2.58-2.58c.27 0 .52.04.76.1V9.5a5.78 5.78 0 0 0-.76-.05A5.72 5.72 0 0 0 4.66 15.17 5.72 5.72 0 0 0 10.38 20.9a5.72 5.72 0 0 0 5.72-5.72V9.35a7.42 7.42 0 0 0 4.34 1.4V7.6a4.3 4.3 0 0 1-3.84-1.78Z" />
+    </svg>
+  );
+}
+
+function normalizeSocialHref(href: string): string {
+  let url = href.trim();
+  if (url.startsWith("#") && /^#+(https?:\/\/|www\.|mailto:)/i.test(url)) {
+    url = url.replace(/^#+/, "");
+  }
+  if (/^www\./i.test(url)) url = `https://${url}`;
+  return url || "#";
+}
+
+function socialIconFor(label: string): React.ComponentType<{ className?: string }> {
+  const key = label.toLowerCase().trim();
+  if (key.includes("instagram")) return Instagram;
+  if (key.includes("facebook")) return Facebook;
+  if (key.includes("tiktok")) return TikTokIcon;
+  if (key.includes("youtube")) return Youtube;
+  if (key.includes("twitter") || key === "x" || key.includes("x.com")) return Twitter;
+  if (key.includes("linkedin")) return Linkedin;
+  if (key.includes("mail") || key.includes("email")) return Mail;
+  return Globe;
+}
 
 /** Accordion on phones, always-open column from `lg` up. */
 function FooterColumn({ title, children }: { title: string; children: React.ReactNode }) {
@@ -92,7 +133,10 @@ export function Footer() {
             </h2>
           </div>
           <div>
-            <form onSubmit={handleNewsletter} className="flex items-end gap-4 border-b border-black/40 pb-3 transition-colors focus-within:border-neutral-900">
+            <form
+              onSubmit={handleNewsletter}
+              className="flex items-end gap-4 border-b border-black/40 pb-3 transition-colors focus-within:border-neutral-900"
+            >
               <input
                 type="email"
                 required
@@ -128,9 +172,25 @@ export function Footer() {
               {footer.about}
             </p>
             <div className="mt-6 space-y-1.5 text-[13px] font-light text-black">
-              <p>{footer.address}</p>
-              <p>{footer.phone}</p>
-              <a href={`mailto:${footer.email}`} className="transition-colors hover:text-black/60">
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(footer.address)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2 transition-colors hover:text-black/60"
+                aria-label={`Open ${footer.address} in Google Maps`}
+              >
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {footer.address}
+              </a>
+              <p className="flex items-center gap-2">
+                <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {footer.phone}
+              </p>
+              <a
+                href={`mailto:${footer.email}`}
+                className="flex items-center gap-2 transition-colors hover:text-black/60"
+              >
+                <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {footer.email}
               </a>
             </div>
@@ -149,18 +209,27 @@ export function Footer() {
           ))}
 
           <FooterColumn title="Follow Us">
-            {footer.socials.map((social) => (
-              <li key={social.label}>
-                <a
-                  href={social.href}
-                  target={social.href.startsWith("http") ? "_blank" : undefined}
-                  rel="noreferrer"
-                  className={linkClass}
-                >
-                  {social.label}
-                </a>
-              </li>
-            ))}
+            <li className="flex flex-wrap items-center gap-3 pb-2 lg:pb-0">
+              {footer.socials.map((social) => {
+                const Icon = socialIconFor(social.label);
+                const href = normalizeSocialHref(social.href);
+                return (
+                  <a
+                    key={social.label}
+                    href={href}
+                    target={href.startsWith("http") ? "_blank" : undefined}
+                    rel="noreferrer"
+                    aria-label={social.label}
+                    title={social.label}
+                    className="inline-block p-1 text-black transition-colors duration-300 hover:text-black/60"
+                  >
+                    <span aria-hidden="true" className="block">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                  </a>
+                );
+              })}
+            </li>
           </FooterColumn>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { NOINDEX } from "@/lib/seo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { CheckCircle2, Clock, Download, Loader2, RefreshCw, Smartphone, XCircle } from "lucide-react";
@@ -12,7 +13,7 @@ import {
 } from "@/lib/api/payway.functions";
 
 export const Route = createFileRoute("/pay/$orderId")({
-  head: () => ({ meta: [{ title: "Pay with KHQR — BillieGrace Closet" }] }),
+  head: () => ({ meta: [{ title: "Pay with KHQR — BillieGrace Closet" }, NOINDEX] }),
   component: PayPage,
 });
 
