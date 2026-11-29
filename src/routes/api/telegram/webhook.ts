@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 // Telegram calls this when an admin taps a button under an order alert
-// (callback_data "st:<status>:<orderId>"). Only works from the chats in
+// (callback_data "st:<status>:<orderId>") or sends a command such as /today
+// (see src/lib/server/telegramCommands.ts). Only works from the chats in
 // TELEGRAM_ADMIN_CHAT_ID and only with the secret set by connectTelegramButtons.
 type CallbackQuery = {
   id: string;
@@ -36,7 +37,15 @@ export const Route = createFileRoute("/api/telegram/webhook")({
 
         const update = (await request.json().catch(() => null)) as {
           callback_query?: CallbackQuery;
+          message?: { text?: string };
         } | null;
+
+        if (update?.message?.text?.startsWith("/")) {
+          const { handleCommandMessage } = await import("@/lib/server/telegramCommands");
+          await handleCommandMessage(update.message as never);
+          return ok();
+        }
+
         const query = update?.callback_query;
         if (!query?.data || !query.message) return ok();
 

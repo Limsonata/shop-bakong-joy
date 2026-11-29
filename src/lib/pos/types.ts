@@ -207,6 +207,11 @@ export interface SaleInput {
   paymentMethod: string;
   note: string;
   items: SaleLineInput[];
+  /**
+   * Sale code chosen by the till. A retry with the same code can't create a
+   * second sale (sales.code is unique), which makes offline replays safe.
+   */
+  code?: string;
 }
 
 export type FinanceKind = "income" | "expense";

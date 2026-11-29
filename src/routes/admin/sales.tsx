@@ -51,12 +51,16 @@ import {
   addSalePayment,
   cancelSale,
   downloadFile,
-  listFinanceEntries,
+  getCashUp,
   listSales,
+  loadDay,
   previewReturn,
   returnSaleItems,
+  saveCashUp,
   toCsv,
   updateSale,
+  usingLocalOnly,
+  type CashUpRecord,
 } from "@/lib/pos/store";
 import {
   PAYMENT_METHODS,
@@ -118,6 +122,10 @@ function SalesPage() {
   );
   const [countedCash, setCountedCash] = useState("");
   const [financeEntries, setFinanceEntries] = useState<FinanceEntry[]>([]);
+  const [cashDaySales, setCashDaySales] = useState<Sale[]>([]);
+  const [savedCashUp, setSavedCashUp] = useState<CashUpRecord | null>(null);
+  const [cashNote, setCashNote] = useState("");
+  const [savingCount, setSavingCount] = useState(false);
   const [cashLoading, setCashLoading] = useState(false);
   const [posting, setPosting] = useState(false);
 
@@ -260,7 +268,7 @@ function SalesPage() {
   };
 
   const cashUp = useMemo(() => {
-    const daySales = sales.filter(
+    const daySales = cashDaySales.filter(
       (sale) => sale.status === "confirmed" && sale.soldAt === cashDate,
     );
     const float = Number.parseFloat(openingFloat) || 0;
@@ -293,21 +301,71 @@ function SalesPage() {
       expectedCash: round2(float + cashIn - cashOut),
       counted: counted !== null && Number.isFinite(counted) ? round2(counted) : null,
     };
-  }, [sales, financeEntries, cashDate, openingFloat, countedCash]);
+  }, [cashDaySales, financeEntries, cashDate, openingFloat, countedCash]);
 
   const cashDifference =
     cashUp.counted === null ? null : round2(cashUp.counted - cashUp.expectedCash);
 
-  const openCashUp = async () => {
-    setCashUpOpen(true);
+  // Load exactly the chosen day (the page list only holds the latest sales).
+  useEffect(() => {
+    if (!cashUpOpen) return;
+    let cancelled = false;
     setCashLoading(true);
+    Promise.all([loadDay(cashDate), getCashUp(cashDate).catch(() => null)])
+      .then(([day, saved]) => {
+        if (cancelled) return;
+        setCashDaySales(day.sales);
+        setFinanceEntries(day.entries);
+        setSavedCashUp(saved);
+        if (saved) {
+          setOpeningFloat(String(saved.openingFloat));
+          setCountedCash(String(saved.countedCash));
+          setCashNote(saved.note);
+        } else {
+          setCountedCash("");
+          setCashNote("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled)
+          toast.error(error instanceof Error ? error.message : "Could not load cash movements");
+      })
+      .finally(() => {
+        if (!cancelled) setCashLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cashUpOpen, cashDate]);
+
+  const openCashUp = () => setCashUpOpen(true);
+
+  /** Save the count so the nightly summary and /check can report it. */
+  const saveCount = async (): Promise<boolean> => {
+    if (cashUp.counted === null || usingLocalOnly) return false;
     try {
-      setFinanceEntries(await listFinanceEntries());
+      const saved = await saveCashUp({
+        cashDate,
+        openingFloat: cashUp.float,
+        cashIn: cashUp.cashIn,
+        cashOut: cashUp.cashOut,
+        expectedCash: cashUp.expectedCash,
+        countedCash: cashUp.counted,
+        note: cashNote,
+      });
+      setSavedCashUp(saved);
+      localStorage.setItem("pos-opening-float", openingFloat);
+      return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not load cash movements");
-    } finally {
-      setCashLoading(false);
+      toast.error(error instanceof Error ? error.message : "Could not save the count");
+      return false;
     }
+  };
+
+  const saveCountClick = async () => {
+    setSavingCount(true);
+    if (await saveCount()) toast.success("Count saved");
+    setSavingCount(false);
   };
 
   const endOfDayReport = (): EndOfDayReport => ({
@@ -336,6 +394,7 @@ function SalesPage() {
   const sendCashUpToTelegram = async () => {
     setSendingReport(true);
     localStorage.setItem("pos-opening-float", openingFloat);
+    if (cashUp.counted !== null) await saveCount();
     const result = await sendOwnerAlert(endOfDayAlertText(endOfDayReport()));
     setSendingReport(false);
     if (result.ok) toast.success("End-of-day report sent to Telegram");
@@ -346,6 +405,8 @@ function SalesPage() {
     if (cashDifference === null || Math.abs(cashDifference) < 0.005) return;
     setPosting(true);
     try {
+      // Keep the real over/short on record before the adjustment evens it out.
+      if (!usingLocalOnly && !(await saveCount())) return;
       const entry = await addFinanceEntry({
         entryDate: cashDate,
         kind: cashDifference > 0 ? "income" : "expense",
@@ -947,6 +1008,28 @@ function SalesPage() {
                   </p>
                 ) : null}
               </div>
+
+              {!usingLocalOnly ? (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="cash-note">Note (optional)</Label>
+                  <Input
+                    id="cash-note"
+                    value={cashNote}
+                    onChange={(event) => setCashNote(event.target.value)}
+                    placeholder="e.g. $5 taken for parking"
+                    maxLength={300}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {savedCashUp
+                      ? `Saved count: ${formatPrice(savedCashUp.countedCash)} (${
+                          Math.abs(savedCashUp.difference) < 0.005
+                            ? "exact"
+                            : `${savedCashUp.difference > 0 ? "over" : "short"} ${formatPrice(Math.abs(savedCashUp.difference))}`
+                        }), ${new Date(savedCashUp.updatedAt).toLocaleString()}. Saving again replaces it.`
+                      : "Not saved yet. The nightly Telegram summary shows the saved count."}
+                  </p>
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -963,6 +1046,15 @@ function SalesPage() {
               <Send className="mr-2 h-4 w-4" />
               {sendingReport ? "Sending…" : "Send to Telegram"}
             </Button>
+            {!usingLocalOnly ? (
+              <Button
+                variant="outline"
+                onClick={saveCountClick}
+                disabled={cashLoading || savingCount || cashUp.counted === null}
+              >
+                {savingCount ? "Saving…" : "Save count"}
+              </Button>
+            ) : null}
             {cashDifference !== null && Math.abs(cashDifference) >= 0.005 ? (
               <Button onClick={postDifference} disabled={posting}>
                 {posting ? "Saving…" : "Post adjustment"}

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, offlineAdminAllowed } from "@/lib/auth";
 
 /**
  * Wrap admin-only pages with this component to enforce the admin role.
  * Renders nothing while checking, then either the children or redirects to login.
+ * With no connection, an admin who checked in online on this device recently
+ * is let in, so the till keeps working offline.
  */
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
@@ -12,15 +14,17 @@ export function RequireAdmin({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    getCurrentUser().then((user) => {
+    (async () => {
+      const user = await getCurrentUser().catch(() => null);
       if (cancelled) return;
-      if (user?.role === "admin") {
-        setStatus("allowed");
-      } else {
-        setStatus("denied");
-        navigate({ to: "/admin/login", replace: true });
+      if (user?.role === "admin" || (!user && (await offlineAdminAllowed()))) {
+        if (!cancelled) setStatus("allowed");
+        return;
       }
-    });
+      if (cancelled) return;
+      setStatus("denied");
+      navigate({ to: "/admin/login", replace: true });
+    })();
     return () => {
       cancelled = true;
     };

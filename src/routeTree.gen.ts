@@ -30,6 +30,7 @@ import { Route as AdminLoginRouteImport } from './routes/admin/login'
 import { Route as AdminOrdersRouteImport } from './routes/admin/orders'
 import { Route as AdminPosRouteImport } from './routes/admin/pos'
 import { Route as AdminProductsRouteImport } from './routes/admin/products'
+import { Route as AdminQuickSaleRouteImport } from './routes/admin/quick-sale'
 import { Route as AdminReportsRouteImport } from './routes/admin/reports'
 import { Route as AdminSalesRouteImport } from './routes/admin/sales'
 import { Route as AdminSetsRouteImport } from './routes/admin/sets'
@@ -149,6 +150,11 @@ const AdminProductsRoute = AdminProductsRouteImport.update({
   path: '/admin/products',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminQuickSaleRoute = AdminQuickSaleRouteImport.update({
+  id: '/admin/quick-sale',
+  path: '/admin/quick-sale',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminReportsRoute = AdminReportsRouteImport.update({
   id: '/admin/reports',
   path: '/admin/reports',
@@ -236,6 +242,7 @@ export interface FileRoutesByFullPath {
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/pos': typeof AdminPosRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
+  '/admin/quick-sale': typeof AdminQuickSaleRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/sets': typeof AdminSetsRoute
@@ -272,6 +279,7 @@ export interface FileRoutesByTo {
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/pos': typeof AdminPosRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
+  '/admin/quick-sale': typeof AdminQuickSaleRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/sets': typeof AdminSetsRoute
@@ -309,6 +317,7 @@ export interface FileRoutesById {
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/pos': typeof AdminPosRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
+  '/admin/quick-sale': typeof AdminQuickSaleRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/sets': typeof AdminSetsRoute
@@ -347,6 +356,7 @@ export interface FileRouteTypes {
     | '/admin/orders'
     | '/admin/pos'
     | '/admin/products'
+    | '/admin/quick-sale'
     | '/admin/reports'
     | '/admin/sales'
     | '/admin/sets'
@@ -383,6 +393,7 @@ export interface FileRouteTypes {
     | '/admin/orders'
     | '/admin/pos'
     | '/admin/products'
+    | '/admin/quick-sale'
     | '/admin/reports'
     | '/admin/sales'
     | '/admin/sets'
@@ -419,6 +430,7 @@ export interface FileRouteTypes {
     | '/admin/orders'
     | '/admin/pos'
     | '/admin/products'
+    | '/admin/quick-sale'
     | '/admin/reports'
     | '/admin/sales'
     | '/admin/sets'
@@ -456,6 +468,7 @@ export interface RootRouteChildren {
   AdminOrdersRoute: typeof AdminOrdersRoute
   AdminPosRoute: typeof AdminPosRoute
   AdminProductsRoute: typeof AdminProductsRouteWithChildren
+  AdminQuickSaleRoute: typeof AdminQuickSaleRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminSalesRoute: typeof AdminSalesRoute
   AdminSetsRoute: typeof AdminSetsRoute
@@ -619,6 +632,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminProductsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/quick-sale': {
+      id: '/admin/quick-sale'
+      path: '/admin/quick-sale'
+      fullPath: '/admin/quick-sale'
+      preLoaderRoute: typeof AdminQuickSaleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/reports': {
       id: '/admin/reports'
       path: '/admin/reports'
@@ -748,6 +768,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminOrdersRoute: AdminOrdersRoute,
   AdminPosRoute: AdminPosRoute,
   AdminProductsRoute: AdminProductsRouteWithChildren,
+  AdminQuickSaleRoute: AdminQuickSaleRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminSalesRoute: AdminSalesRoute,
   AdminSetsRoute: AdminSetsRoute,

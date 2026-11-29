@@ -81,7 +81,7 @@ export function AlertsSetupCard() {
       const result = await connectTelegramButtons({
         data: { accessToken: await getSupabaseAccessToken(), origin: window.location.origin },
       });
-      if (result.ok) toast.success("Order buttons are on");
+      if (result.ok) toast.success("Order buttons and commands are on");
       else toast.error(result.reason ?? "Could not turn on the buttons");
       await load();
     } finally {
@@ -145,6 +145,17 @@ export function AlertsSetupCard() {
                     : "Turn on to update orders straight from Telegram."
               }
             />
+            {telegram.buttonsOn ? (
+              <Row
+                ok={telegram.commandsOn}
+                title={telegram.commandsOn ? "Telegram commands: on" : "Telegram commands: off"}
+                detail={
+                  telegram.commandsOn
+                    ? "Send /help in the admin chat: /today, /check, /stock, /owed, /send, /backup."
+                    : "Press “Reconnect” below so the bot also answers /today, /check, /stock and the other commands."
+                }
+              />
+            ) : null}
             {"lastError" in telegram && telegram.lastError ? (
               <p className="text-xs text-destructive">Last Telegram error: {telegram.lastError}</p>
             ) : null}
@@ -159,7 +170,7 @@ export function AlertsSetupCard() {
               </Button>
               <Button size="sm" onClick={() => void connect()} disabled={busy !== null || !telegram.botToken}>
                 {busy === "buttons" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Smartphone className="mr-2 h-4 w-4" />}
-                {telegram.buttonsOn ? "Reconnect order buttons" : "Turn on order buttons"}
+                {telegram.buttonsOn ? "Reconnect buttons & commands" : "Turn on buttons & commands"}
               </Button>
             </div>
           </>

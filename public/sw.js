@@ -1,13 +1,19 @@
 /* BillieGrace Closet service worker.
  * - Pages: network first, falling back to the last cached copy, then /offline.html
  * - Hashed build assets and icons: cache first (they never change for a given URL)
- * - Everything else (API calls, server functions, Supabase, non-GET): untouched, never cached
+ * - Till pages (/admin/pos, /admin/quick-sale): network first, cached copy when
+ *   offline, so the till opens without internet. Their HTML holds no shop data
+ *   (it loads in the browser after the admin check). Logging out deletes them.
+ * - Everything else (API calls, server functions, Supabase, non-GET, other admin
+ *   pages): untouched, never cached
  */
-const VERSION = "v2";
+const VERSION = "v3";
 const PAGES = `pages-${VERSION}`;
 const STATIC = `static-${VERSION}`;
-const PRECACHE = ["/offline.html", "/icons/icon-192.png", "/Billie.svg"];
+const ADMIN = `admin-${VERSION}`;
+const PRECACHE = ["/offline.html", "/icons/icon-192.png", "/Billie.svg", "/admin.webmanifest"];
 const PRIVATE_PAGES = ["/account", "/orders", "/track", "/pay", "/checkout", "/login"];
+const TILL_PAGES = ["/admin/pos", "/admin/quick-sale"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -23,7 +29,11 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== PAGES && k !== STATIC).map((k) => caches.delete(k))),
+        Promise.all(
+          keys
+            .filter((k) => k !== PAGES && k !== STATIC && k !== ADMIN)
+            .map((k) => caches.delete(k)),
+        ),
       )
       .then(() => self.clients.claim()),
   );
@@ -36,7 +46,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api") || url.pathname.startsWith("/_serverFn")) return;
-  // Order data and the back office must always be live.
+  // The till pages open offline from the last copy (keyed by path, so ?source=pwa matches).
+  if (request.mode === "navigate" && TILL_PAGES.includes(url.pathname)) {
+    const key = new Request(url.origin + url.pathname);
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(ADMIN).then((cache) => cache.put(key, copy));
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match(key)) || caches.match("/offline.html")),
+    );
+    return;
+  }
+  // Order data and the rest of the back office must always be live.
   if (url.pathname.startsWith("/admin")) return;
   // Pages with personal data are never cached, so the next person on a
   // shared phone can't open them offline.

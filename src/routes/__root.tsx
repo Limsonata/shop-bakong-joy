@@ -80,7 +80,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
+  head: ({ matches }) => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
@@ -118,7 +118,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         type: "image/svg+xml",
         href: "/Billie.svg",
       },
-      { rel: "manifest", href: "/manifest.webmanifest" },
+      // The back office installs as its own app (the till), the storefront as the shop.
+      {
+        rel: "manifest",
+        href: matches.some((match) => match.pathname.startsWith("/admin"))
+          ? "/admin.webmanifest"
+          : "/manifest.webmanifest",
+      },
       {
         rel: "apple-touch-icon",
         href: "/icons/apple-touch-icon.png",

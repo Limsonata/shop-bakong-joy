@@ -40,7 +40,9 @@ import { formatPrice } from "@/lib/format";
 import { generateBakongQR, getBakongPaymentConfig, isValidBakongAccount } from "@/lib/bakong";
 import { lowStockAfterSale, saleAlertText, sendOwnerAlert } from "@/lib/pos/alerts";
 import { printOrShareSaleReceipt, saleReceiptDataUrl, shareSaleReceipt } from "@/lib/pos/receipt";
-import { listStockItems, recordSale } from "@/lib/pos/store";
+import { loadTillStock, saveTillSale } from "@/lib/pos/offlineQueue";
+import { useTillQueue } from "@/hooks/useTillQueue";
+import { TillQueueBar } from "@/components/admin/TillQueueBar";
 import {
   PAYMENT_METHODS,
   localDate,
@@ -117,6 +119,7 @@ function PosPage() {
   const navigate = useNavigate();
 
   const [stock, setStock] = useState<StockItem[]>([]);
+  const [stockCachedAt, setStockCachedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -140,13 +143,28 @@ function PosPage() {
   const [customPrice, setCustomPrice] = useState("");
 
   useEffect(() => {
-    listStockItems()
-      .then(setStock)
+    loadTillStock()
+      .then(({ items, cachedAt }) => {
+        setStock(items);
+        setStockCachedAt(cachedAt);
+      })
       .catch((error) =>
         toast.error(error instanceof Error ? error.message : "Could not load stock"),
       )
       .finally(() => setLoading(false));
   }, []);
+
+  const reloadStock = async () => {
+    try {
+      const { items, cachedAt } = await loadTillStock();
+      setStock(items);
+      setStockCachedAt(cachedAt);
+      return items;
+    } catch {
+      return stock;
+    }
+  };
+  const till = useTillQueue(() => void reloadStock());
 
   const results = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -183,6 +201,32 @@ function PosPage() {
   const pickVariant = (item: StockItem) => {
     addItem(item);
     setPickerGroup(null);
+  };
+
+  /**
+   * Enter in the search box. Barcode scanners type the code and press Enter,
+   * so an exact SKU goes straight into the cart; otherwise a single match opens.
+   */
+  const scanOrPick = () => {
+    const term = search.trim().toLowerCase();
+    if (!term) return;
+    const exact = stock.find((item) => item.sku.toLowerCase() === term);
+    if (exact) {
+      if (stockLeft(exact) <= 0) {
+        toast.error(`${exact.name} ${exact.size} is sold out`);
+      } else {
+        addItem(exact);
+        toast.success(`Added ${exact.name}${exact.size ? ` · ${exact.size}` : ""}`);
+      }
+      setSearch("");
+      return;
+    }
+    if (results.length === 1) {
+      openGroup(results[0]);
+      setSearch("");
+      return;
+    }
+    if (results.length === 0) toast.error(`No item in stock with code “${search.trim()}”`);
   };
 
   /** Variants of the open product, grouped by colour, sizes in their stock-list order. */
@@ -363,7 +407,7 @@ function PosPage() {
 
     setSaving(true);
     try {
-      const sale = await recordSale({
+      const { sale, queued } = await saveTillSale({
         soldAt,
         customerName,
         phone,
@@ -389,16 +433,18 @@ function PosPage() {
       });
 
       toast.success(
-        balance > 0
-          ? `${sale.code} saved — ${formatPrice(balance)} still owed`
-          : `${sale.code} saved — paid in full`,
+        queued
+          ? `${sale.code} saved on this device. It will sync when the internet is back.`
+          : balance > 0
+            ? `${sale.code} saved — ${formatPrice(balance)} still owed`
+            : `${sale.code} saved — paid in full`,
       );
       resetForm();
-      const freshStock = await listStockItems();
-      setStock(freshStock);
+      const freshStock = await reloadStock();
       // Owner alert on Telegram; runs in the background and never blocks the till.
-      void sendOwnerAlert(saleAlertText(sale, lowStockAfterSale(sale, freshStock)));
-      if (goToSales) void navigate({ to: "/admin/sales" });
+      // Offline sales send theirs when they sync.
+      if (!queued) void sendOwnerAlert(saleAlertText(sale, lowStockAfterSale(sale, freshStock)));
+      if (goToSales && !queued) void navigate({ to: "/admin/sales" });
       else setLastSale({ sale, cashGiven: change > 0 ? received : 0, change });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save the sale");
@@ -412,6 +458,9 @@ function PosPage() {
       title="New sale"
       description="Pick items, take the money, stock and the cash book update themselves."
     >
+      <div className="mb-4 empty:hidden">
+        <TillQueueBar till={till} stockCachedAt={stockCachedAt} />
+      </div>
       <div
         className={`grid grid-cols-1 gap-6 lg:grid-cols-[1.15fr_1fr] ${lines.length > 0 ? "pb-24 lg:pb-0" : ""}`}
       >
@@ -426,9 +475,14 @@ function PosPage() {
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   className="pl-8"
-                  placeholder="Search SKU, name, size, colour…"
+                  placeholder="Search or scan SKU, name, size, colour…"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    scanOrPick();
+                  }}
                   autoFocus
                 />
               </div>
@@ -970,7 +1024,10 @@ function PosPage() {
       <Dialog open={lastSale !== null} onOpenChange={(open) => !open && setLastSale(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="pr-6">Sale {lastSale?.sale.code} saved</DialogTitle>
+            <DialogTitle className="pr-6">
+              Sale {lastSale?.sale.code}{" "}
+              {lastSale?.sale.id.startsWith("queued-") ? "saved on this device" : "saved"}
+            </DialogTitle>
             <DialogDescription>
               {lastSale
                 ? `Total ${formatPrice(lastSale.sale.total)} · paid ${formatPrice(lastSale.sale.paid)} by ${lastSale.sale.paymentMethod}`

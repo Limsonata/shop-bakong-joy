@@ -39,8 +39,6 @@ const columns = [
   },
 ] as const;
 
-const paymentMethods = ["Visa", "Mastercard", "Amex", "PayPal", "Apple Pay", "ABA Pay"];
-
 const linkClass =
   "text-[13px] font-light tracking-wide text-black transition-colors duration-300 hover:text-black/60";
 
@@ -250,16 +248,6 @@ export function Footer() {
           <p className="text-[11px] font-light tracking-wide text-black">
             © {new Date().getFullYear()} BillieGrace Closet. All rights reserved.
           </p>
-          <ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-            {paymentMethods.map((method) => (
-              <li
-                key={method}
-                className="text-[10px] font-normal uppercase tracking-[0.18em] text-black"
-              >
-                {method}
-              </li>
-            ))}
-          </ul>
         </div>
       </div>
     </footer>

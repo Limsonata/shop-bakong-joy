@@ -92,19 +92,21 @@ export async function sendAdminTelegram(
 /** Send a file (e.g. a JSON backup) to every admin chat. Never throws. */
 export async function sendAdminTelegramDocument(
   filename: string,
-  content: string,
+  content: string | Uint8Array,
   caption?: string,
+  contentType = "application/json",
 ): Promise<boolean> {
   const token = getBotToken();
   const chatIds = getAdminChatIds();
   if (!token || chatIds.length === 0) return false;
+  const body = new Blob([content as BlobPart], { type: contentType });
   const results = await Promise.all(
     chatIds.map(async (chatId) => {
       try {
         const form = new FormData();
         form.append("chat_id", chatId);
         if (caption) form.append("caption", caption.slice(0, 1000));
-        form.append("document", new Blob([content], { type: "application/json" }), filename);
+        form.append("document", body, filename);
         const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
           method: "POST",
           body: form,

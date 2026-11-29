@@ -109,6 +109,7 @@ async function logoutSupabase(): Promise<void> {
   if (!supabase) return;
   await supabase.auth.signOut();
   setCachedUser(null);
+  forgetAdminDevice();
   clearAllCartStorage();
   await clearCachedPages();
 }
@@ -118,7 +119,11 @@ async function clearCachedPages(): Promise<void> {
   if (typeof caches === "undefined") return;
   try {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith("pages-")).map((k) => caches.delete(k)));
+    await Promise.all(
+      keys
+        .filter((k) => k.startsWith("pages-") || k.startsWith("admin-"))
+        .map((k) => caches.delete(k)),
+    );
   } catch {
     // Cache storage can be unavailable (private mode); logging out still works.
   }
@@ -180,7 +185,63 @@ export async function logout(): Promise<void> {
 export async function getCurrentUser(): Promise<User | null> {
   const user = await getCurrentUserSupabase();
   setCachedUser(user);
+  if (user?.role === "admin") rememberAdminDevice(user.id);
   return user;
+}
+
+// ===== Offline till access =====
+
+const OFFLINE_ADMIN_KEY = "bg-offline-admin";
+/** How long a device stays trusted for offline till use after the last online admin check. */
+const OFFLINE_ADMIN_DAYS = 14;
+
+function rememberAdminDevice(userId: string) {
+  try {
+    localStorage.setItem(OFFLINE_ADMIN_KEY, JSON.stringify({ userId, at: Date.now() }));
+  } catch {
+    // Private mode: offline access just isn't available.
+  }
+}
+
+function forgetAdminDevice() {
+  try {
+    localStorage.removeItem(OFFLINE_ADMIN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * True when this device can't reach the server but an admin checked in
+ * online here in the last OFFLINE_ADMIN_DAYS days and is still signed in.
+ * Only opens the screens; every write still needs a valid Supabase login
+ * when it syncs, and the database rules still apply.
+ */
+export async function offlineAdminAllowed(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  let marker: { userId?: string; at?: number } | null = null;
+  try {
+    marker = JSON.parse(localStorage.getItem(OFFLINE_ADMIN_KEY) ?? "null");
+  } catch {
+    return false;
+  }
+  if (!marker?.userId || !marker.at) return false;
+  if (Date.now() - marker.at > OFFLINE_ADMIN_DAYS * 86_400_000) return false;
+  const signedIn = Object.keys(localStorage).some(
+    (key) =>
+      key.startsWith("sb-") &&
+      key.endsWith("-auth-token") &&
+      (localStorage.getItem(key) ?? "").includes(marker.userId as string),
+  );
+  if (!signedIn) return false;
+  if (!navigator.onLine) return true;
+  // "Online" can still mean no internet (weak Wi-Fi): check that the site answers.
+  try {
+    await fetch(`/manifest.webmanifest?ping=${Date.now()}`, { cache: "no-store" });
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /**

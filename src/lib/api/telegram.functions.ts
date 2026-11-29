@@ -40,19 +40,35 @@ export const getTelegramSetup = createServerFn({ method: "POST" })
     await requireAdmin(data.accessToken);
     const token = getBotToken();
     const chats = getAdminChatIds().length;
-    if (!token) return { botToken: false, chats, webhookUrl: null as string | null, buttonsOn: false };
-    const info = await telegramApi<{ url?: string; last_error_message?: string }>("getWebhookInfo", {});
+    if (!token) {
+      return {
+        botToken: false,
+        chats,
+        webhookUrl: null as string | null,
+        buttonsOn: false,
+        commandsOn: false,
+      };
+    }
+    const info = await telegramApi<{
+      url?: string;
+      last_error_message?: string;
+      allowed_updates?: string[];
+    }>("getWebhookInfo", {});
     const url = info.result?.url || null;
+    const buttonsOn = !!url && url.endsWith("/api/telegram/webhook");
+    // No allowed_updates in the reply means Telegram's default, which includes messages.
+    const allowed = info.result?.allowed_updates;
     return {
       botToken: true,
       chats,
       webhookUrl: url,
-      buttonsOn: !!url && url.endsWith("/api/telegram/webhook"),
+      buttonsOn,
+      commandsOn: buttonsOn && (!allowed || allowed.includes("message")),
       lastError: info.result?.last_error_message ?? null,
     };
   });
 
-/** Point the bot at this site so the buttons under order alerts work. */
+/** Point the bot at this site so the order buttons and /commands work. */
 export const connectTelegramButtons = createServerFn({ method: "POST" })
   .inputValidator(adminSchema.extend({ origin: z.string().url() }))
   .handler(async ({ data }) => {
@@ -66,11 +82,15 @@ export const connectTelegramButtons = createServerFn({ method: "POST" })
     const result = await telegramApi("setWebhook", {
       url: `${origin.origin}/api/telegram/webhook`,
       secret_token: webhookSecret(token),
-      allowed_updates: ["callback_query"],
+      allowed_updates: ["callback_query", "message"],
       drop_pending_updates: true,
     });
     if (result.ok) {
-      await sendAdminTelegram("✅ Order buttons are on. Tap them under new order alerts to update orders.");
+      const { BOT_COMMANDS } = await import("@/lib/server/telegramCommands");
+      await telegramApi("setMyCommands", { commands: BOT_COMMANDS });
+      await sendAdminTelegram(
+        "✅ Order buttons and commands are on. Tap the buttons under order alerts, or send /help.",
+      );
     }
     return { ok: result.ok, reason: result.ok ? null : (result.description ?? "Telegram refused") };
   });
@@ -100,7 +120,9 @@ export const sendDailySummaryNow = createServerFn({ method: "POST" })
       reason: !result.summary
         ? "Telegram rejected the summary"
         : result.backup === false
-          ? "Summary sent, but the backup file failed"
+          ? result.stored
+            ? "Summary sent and backup saved in storage, but Telegram did not accept the backup file"
+            : "Summary sent, but the backup was not saved in storage (run the 20261129140000 migration?)"
           : null,
     };
   });

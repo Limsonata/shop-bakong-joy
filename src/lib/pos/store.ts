@@ -513,6 +513,20 @@ export async function listSales(limit = 300): Promise<Sale[]> {
     .slice(0, limit);
 }
 
+/** A sale by its code, or null. Cloud mode looks it up in Supabase. */
+export async function findSaleByCode(code: string): Promise<Sale | null> {
+  if (usingCloud && supabase) {
+    const { data, error } = await supabase
+      .from("sales")
+      .select(SALE_SELECT)
+      .eq("code", code)
+      .maybeSingle();
+    if (error) fail("Could not look up the sale", error);
+    return data ? toSale(data as SaleRow) : null;
+  }
+  return readSnapshot().sales.find((sale) => sale.code === code) ?? null;
+}
+
 /**
  * Record a sale: writes the sale + lines, decrements stock and posts the cash
  * received to the ledger. On Supabase this is one atomic `record_sale` call.
@@ -523,6 +537,7 @@ export async function recordSale(input: SaleInput): Promise<Sale> {
   if (usingCloud && supabase) {
     const { data, error } = await supabase.rpc("record_sale", {
       payload: {
+        code: input.code,
         soldAt: input.soldAt,
         customerName: input.customerName,
         phone: input.phone,
@@ -946,6 +961,123 @@ export async function listFinanceEntries(limit = 500): Promise<FinanceEntry[]> {
         : b.entryDate.localeCompare(a.entryDate),
     )
     .slice(0, limit);
+}
+
+/** Every sale and cash book entry on one shop day (for the cash up; no row limit). */
+export async function loadDay(date: string): Promise<{ sales: Sale[]; entries: FinanceEntry[] }> {
+  if (usingCloud && supabase) {
+    const client = supabase;
+    const page = async <T>(
+      label: string,
+      query: (from: number, to: number) => PromiseLike<{
+        data: unknown[] | null;
+        error: { message: string } | null;
+      }>,
+    ): Promise<T[]> => {
+      const out: T[] = [];
+      for (;;) {
+        const { data, error } = await query(out.length, out.length + 999);
+        if (error) fail(label, error);
+        const batch = (data ?? []) as T[];
+        out.push(...batch);
+        if (batch.length === 0) return out;
+      }
+    };
+    const [sales, entries] = await Promise.all([
+      page<SaleRow>("Could not load sales", (from, to) =>
+        client.from("sales").select(SALE_SELECT).eq("sold_at", date).order("id").range(from, to),
+      ),
+      page<FinanceRow>("Could not load the cash book", (from, to) =>
+        client
+          .from("finance_entries")
+          .select("*")
+          .eq("entry_date", date)
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+    return { sales: sales.map(toSale), entries: entries.map(toFinanceEntry) };
+  }
+
+  const snapshot = readSnapshot();
+  return {
+    sales: snapshot.sales.filter((sale) => sale.soldAt === date),
+    entries: snapshot.financeEntries.filter((entry) => entry.entryDate === date),
+  };
+}
+
+export interface CashUpRecord {
+  cashDate: string;
+  openingFloat: number;
+  cashIn: number;
+  cashOut: number;
+  expectedCash: number;
+  countedCash: number;
+  difference: number;
+  note: string;
+  updatedAt: string;
+}
+
+type CashUpRow = {
+  cash_date: string;
+  opening_float: number | string;
+  cash_in: number | string;
+  cash_out: number | string;
+  expected_cash: number | string;
+  counted_cash: number | string;
+  difference: number | string;
+  note: string | null;
+  updated_at: string;
+};
+
+const toCashUp = (row: CashUpRow): CashUpRecord => ({
+  cashDate: row.cash_date,
+  openingFloat: Number(row.opening_float),
+  cashIn: Number(row.cash_in),
+  cashOut: Number(row.cash_out),
+  expectedCash: Number(row.expected_cash),
+  countedCash: Number(row.counted_cash),
+  difference: Number(row.difference),
+  note: row.note ?? "",
+  updatedAt: row.updated_at,
+});
+
+/** The saved drawer count for a day, if any. Cloud mode only (null offline). */
+export async function getCashUp(date: string): Promise<CashUpRecord | null> {
+  if (!usingCloud || !supabase) return null;
+  const { data, error } = await supabase
+    .from("cash_ups")
+    .select("*")
+    .eq("cash_date", date)
+    .maybeSingle();
+  if (error) fail("Could not load the cash up", error);
+  return data ? toCashUp(data as CashUpRow) : null;
+}
+
+/** Save (or replace) the drawer count for a day, so the nightly summary can report it. */
+export async function saveCashUp(
+  input: Omit<CashUpRecord, "difference" | "updatedAt">,
+): Promise<CashUpRecord> {
+  if (!usingCloud || !supabase) throw new Error("Saving the cash up needs the cloud (Supabase) mode");
+  const { data, error } = await supabase
+    .from("cash_ups")
+    .upsert(
+      {
+        cash_date: input.cashDate,
+        opening_float: round2(input.openingFloat),
+        cash_in: round2(input.cashIn),
+        cash_out: round2(input.cashOut),
+        expected_cash: round2(input.expectedCash),
+        counted_cash: round2(input.countedCash),
+        note: input.note.trim() || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "cash_date" },
+    )
+    .select("*")
+    .single();
+  if (error) fail("Could not save the cash up", error);
+  return toCashUp(data as CashUpRow);
 }
 
 export async function addFinanceEntry(input: FinanceEntryInput): Promise<FinanceEntry> {

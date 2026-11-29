@@ -9,6 +9,7 @@ import {
   Package,
   Palette,
   Receipt,
+  ScanLine,
   ScrollText,
   Settings,
   ShoppingCart,
@@ -41,6 +42,7 @@ const NAV_GROUPS = [
     items: [
       { to: "/admin", label: "Dashboard", icon: LayoutDashboard },
       { to: "/admin/pos", label: "New sale (in store)", icon: ShoppingCart },
+      { to: "/admin/quick-sale", label: "Quick sale (scan)", icon: ScanLine },
       { to: "/admin/orders", label: "Orders (online)", icon: Truck },
     ],
   },
