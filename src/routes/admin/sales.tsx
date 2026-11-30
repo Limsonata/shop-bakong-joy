@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Truck,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -19,6 +20,7 @@ import { LinkifiedText } from "@/components/site/LinkifiedText";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { StatCard } from "@/components/admin/StatCard";
 import { ReminderButtons } from "@/components/admin/ReminderButtons";
+import { FailedDeliveryDialog } from "@/components/admin/FailedDeliveryDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -62,9 +64,11 @@ import {
   usingLocalOnly,
   type CashUpRecord,
 } from "@/lib/pos/store";
+import { canFailDelivery, listCouriers, type Courier } from "@/lib/pos/cod";
 import {
   PAYMENT_METHODS,
   balanceOwed,
+  courierDue,
   paymentState,
   localDate,
   round2,
@@ -88,12 +92,14 @@ const PAYMENT_BADGE: Record<string, string> = {
   paid: "bg-emerald-100 text-emerald-800",
   deposit: "bg-amber-100 text-amber-800",
   unpaid: "bg-red-100 text-red-800",
+  courier: "bg-sky-100 text-sky-800",
 };
 
 const PAYMENT_LABEL: Record<string, string> = {
   paid: "Paid",
   deposit: "Deposit",
   unpaid: "Not paid",
+  courier: "With courier",
 };
 
 function SalesPage() {
@@ -140,9 +146,47 @@ function SalesPage() {
     }
   };
 
+  // Couriers exist once the COD migration has run; until then the COD buttons stay hidden.
+  const [couriers, setCouriers] = useState<Courier[]>([]);
+  const [codCourier, setCodCourier] = useState<Record<string, string>>({});
+  const [failTarget, setFailTarget] = useState<Sale | null>(null);
+
   useEffect(() => {
     void load();
+    listCouriers()
+      .then(setCouriers)
+      .catch(() => setCouriers([]));
   }, []);
+
+  const withCouriers = useMemo(
+    () => round2(sales.reduce((sum, sale) => sum + courierDue(sale), 0)),
+    [sales],
+  );
+
+  /** COD: delivered, the courier collected the balance and will hand it over later. */
+  const markWithCourier = async (sale: Sale, courierId: string | null) => {
+    try {
+      const updated = await updateSale(sale.id, {
+        deliveryStatus: "delivered",
+        codStatus: "with_courier",
+        courierId,
+      });
+      setSales((current) => current.map((row) => (row.id === sale.id ? updated : row)));
+      toast.success(`${sale.code}: ${formatPrice(courierDue(updated))} with the courier`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update the sale");
+    }
+  };
+
+  const undoWithCourier = async (sale: Sale) => {
+    try {
+      const updated = await updateSale(sale.id, { codStatus: null });
+      setSales((current) => current.map((row) => (row.id === sale.id ? updated : row)));
+      toast.success(`${sale.code}: back to customer owes`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update the sale");
+    }
+  };
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -595,6 +639,10 @@ function SalesPage() {
                           <p className="font-semibold tabular-nums">{formatPrice(sale.total)}</p>
                           {owed > 0 && sale.status === "confirmed" ? (
                             <p className="text-xs text-amber-700">owes {formatPrice(owed)}</p>
+                          ) : courierDue(sale) > 0 ? (
+                            <p className="text-xs text-sky-700">
+                              courier has {formatPrice(courierDue(sale))}
+                            </p>
                           ) : (
                             <p className="text-xs text-emerald-600">
                               +{formatPrice(saleProfit(sale))} profit
@@ -710,11 +758,29 @@ function SalesPage() {
                               }}
                             />
                           ) : null}
+                          {sale.status === "confirmed" ? (
+                            <CodBox
+                              sale={sale}
+                              couriers={couriers}
+                              picked={codCourier[sale.id]}
+                              onPick={(courierId) =>
+                                setCodCourier((current) => ({ ...current, [sale.id]: courierId }))
+                              }
+                              onWithCourier={markWithCourier}
+                              onUndo={undoWithCourier}
+                            />
+                          ) : null}
                           {sale.status === "confirmed" &&
                           sale.items.some((item) => item.qty > 0) ? (
                             <Button variant="ghost" size="sm" onClick={() => openReturn(sale)}>
                               <RotateCcw className="mr-1 h-4 w-4" />
                               Return items
+                            </Button>
+                          ) : null}
+                          {canFailDelivery(sale) ? (
+                            <Button variant="ghost" size="sm" onClick={() => setFailTarget(sale)}>
+                              <Truck className="mr-1 h-4 w-4" />
+                              Returned by courier
                             </Button>
                           ) : null}
                           {sale.status === "confirmed" ? (
@@ -984,6 +1050,15 @@ function SalesPage() {
                   <dd className="tabular-nums">{formatPrice(cashUp.expectedCash)}</dd>
                 </div>
               </dl>
+              {withCouriers > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Not expected in the drawer: {formatPrice(withCouriers)} COD cash still with
+                  couriers.{" "}
+                  <Link to="/admin/cod" className="text-primary">
+                    Record a handover
+                  </Link>
+                </p>
+              ) : null}
 
               <div className="grid gap-1.5">
                 <Label htmlFor="cash-counted">Counted cash</Label>
@@ -1067,6 +1142,85 @@ function SalesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <FailedDeliveryDialog
+        sale={failTarget}
+        couriers={couriers}
+        onClose={() => setFailTarget(null)}
+        onDone={load}
+      />
     </AdminShell>
+  );
+}
+
+/**
+ * Cash on delivery for one sale: hand the balance to a courier, see who has
+ * it, or undo. Only shown for deliveries (not Pickup) once couriers exist.
+ */
+function CodBox({
+  sale,
+  couriers,
+  picked,
+  onPick,
+  onWithCourier,
+  onUndo,
+}: {
+  sale: Sale;
+  couriers: Courier[];
+  picked: string | undefined;
+  onPick: (courierId: string) => void;
+  onWithCourier: (sale: Sale, courierId: string | null) => Promise<void>;
+  onUndo: (sale: Sale) => Promise<void>;
+}) {
+  const courierName = couriers.find((c) => c.id === sale.courierId)?.name;
+
+  if (sale.codStatus === "with_courier") {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900">
+        <span>
+          {formatPrice(courierDue(sale))} with {courierName ?? "the courier"}.{" "}
+          <Link to="/admin/cod" className="underline">
+            Record the handover
+          </Link>
+        </span>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => void onUndo(sale)}>
+          Undo
+        </Button>
+      </div>
+    );
+  }
+  if (sale.codStatus === "remitted") {
+    return (
+      <p className="text-xs text-muted-foreground">
+        COD cash handed over{courierName ? ` by ${courierName}` : ""}.
+      </p>
+    );
+  }
+  if (!couriers.length || sale.deliveryMethod === "Pickup" || balanceOwed(sale) <= 0) return null;
+
+  const active = couriers.filter((c) => !c.archived);
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs">
+      <span className="text-muted-foreground">Cash on delivery:</span>
+      <Select value={picked ?? sale.courierId ?? ""} onValueChange={onPick}>
+        <SelectTrigger className="h-7 w-[130px] text-xs">
+          <SelectValue placeholder="Courier" />
+        </SelectTrigger>
+        <SelectContent>
+          {active.map((courier) => (
+            <SelectItem key={courier.id} value={courier.id}>
+              {courier.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-7 text-xs"
+        onClick={() => void onWithCourier(sale, picked ?? sale.courierId ?? null)}
+      >
+        Delivered, courier has the cash
+      </Button>
+    </div>
   );
 }

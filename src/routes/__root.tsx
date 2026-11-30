@@ -22,6 +22,9 @@ import { InstallPrompt } from "@/components/site/InstallPrompt";
 import { useCartSync } from "@/hooks/useCartSync";
 import { DEFAULT_OG_IMAGE, SITE_NAME } from "@/lib/seo";
 
+/** Keep in sync with TILL_PAGES in public/sw.js. */
+const TILL_PATHS = ["/admin/pos", "/admin/quick-sale"];
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -88,7 +91,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black" },
-      { name: "apple-mobile-web-app-title", content: "BillieGrace" },
+      {
+        name: "apple-mobile-web-app-title",
+        // iOS names the Home Screen icon from this tag, not the manifest.
+        content: matches.some((match) => match.pathname.startsWith("/admin"))
+          ? "BG Till"
+          : "BillieGrace",
+      },
       { name: "format-detection", content: "telephone=no" },
       { title: "BillieGrace Closet" },
       {
@@ -166,6 +175,25 @@ function RootComponent() {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   }, []);
+
+  // Till pages: save them and their files for offline use, even when opened
+  // through an in-app link or on the first visit (before the worker controls the page).
+  const isTillPage = TILL_PATHS.includes(pathname);
+  useEffect(() => {
+    if (!import.meta.env.PROD || !isTillPage || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.ready
+      .then((registration) => {
+        const assets = performance
+          .getEntriesByType("resource")
+          .map((entry) => entry.name)
+          .filter((href) => {
+            const url = new URL(href);
+            return url.origin === location.origin && url.pathname.startsWith("/assets/");
+          });
+        registration.active?.postMessage({ type: "cache-till", assets });
+      })
+      .catch(() => {});
+  }, [isTillPage]);
 
   return (
     <QueryClientProvider client={queryClient}>

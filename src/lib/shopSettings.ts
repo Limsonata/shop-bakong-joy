@@ -1,13 +1,16 @@
 // Shop-wide settings shared by every device (stored in site_content, section
-// "shop_settings"). For now: the riel exchange rate printed on receipts.
+// "shop_settings"): the riel exchange rate printed on receipts and how many
+// days of stock the reorder suggestions aim for.
 import { isSupabaseConfigured, supabase } from "./supabase";
 
 export interface ShopSettings {
   /** Riel per US dollar, used to show KHR next to USD on receipts. 0 = hide KHR. */
   khrRate: number;
+  /** Days of sales a reorder should cover, on top of the supplier's lead time. */
+  reorderCoverDays: number;
 }
 
-export const DEFAULT_SHOP_SETTINGS: ShopSettings = { khrRate: 4100 };
+export const DEFAULT_SHOP_SETTINGS: ShopSettings = { khrRate: 4100, reorderCoverDays: 14 };
 
 const SECTION = "shop_settings";
 const CACHE_KEY = "shop-settings-shared";
@@ -35,8 +38,13 @@ function writeCache(settings: ShopSettings) {
 
 function sanitise(input: Partial<ShopSettings> | null | undefined): ShopSettings {
   const rate = Number(input?.khrRate);
+  const cover = Number(input?.reorderCoverDays);
   return {
     khrRate: Number.isFinite(rate) && rate >= 0 ? Math.round(rate) : DEFAULT_SHOP_SETTINGS.khrRate,
+    reorderCoverDays:
+      Number.isFinite(cover) && cover >= 1 && cover <= 365
+        ? Math.round(cover)
+        : DEFAULT_SHOP_SETTINGS.reorderCoverDays,
   };
 }
 
@@ -62,9 +70,9 @@ export async function loadShopSettings(): Promise<ShopSettings> {
   return settings;
 }
 
-/** Save settings for every device (admin only, enforced by RLS). */
-export async function saveShopSettings(input: ShopSettings): Promise<ShopSettings> {
-  const settings = sanitise(input);
+/** Save settings for every device (admin only, enforced by RLS). Fields left out keep their value. */
+export async function saveShopSettings(input: Partial<ShopSettings>): Promise<ShopSettings> {
+  const settings = sanitise({ ...(await loadShopSettings()), ...input });
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase
       .from("site_content")

@@ -45,6 +45,10 @@ export interface Order {
   phone: string;
   address: string;
   total: number;
+  subtotal: number;
+  discount: number;
+  promoCode: string | null;
+  newArrivalsOptIn: boolean;
   currency: string;
   bakongReference: string | null;
   bakongTransactionId: string | null;
@@ -64,6 +68,8 @@ export interface CreateOrderInput {
   address: string;
   paymentMethod: PaymentMethod;
   items: OrderItem[];
+  promoCode?: string | null;
+  newArrivalsOptIn?: boolean;
   /** Random id for this checkout attempt; sending it twice returns the same order. */
   checkoutKey?: string;
 }
@@ -71,6 +77,7 @@ export interface CreateOrderInput {
 const time = (value: string | null | undefined) => (value ? new Date(value).getTime() : null);
 
 export function dbOrderToOrder(row: DbOrder): Order {
+  const discount = Number(row.discount ?? 0);
   return {
     id: row.id,
     userId: row.user_id,
@@ -78,6 +85,10 @@ export function dbOrderToOrder(row: DbOrder): Order {
     phone: row.phone,
     address: row.address,
     total: Number(row.total),
+    subtotal: row.subtotal == null ? Number(row.total) + discount : Number(row.subtotal),
+    discount,
+    promoCode: row.promo_code ?? null,
+    newArrivalsOptIn: Boolean(row.new_arrivals_opt_in),
     currency: row.currency,
     bakongReference: row.bakong_reference,
     bakongTransactionId: row.bakong_transaction_id,
@@ -123,6 +134,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       address: input.address,
       paymentMethod: input.paymentMethod,
       checkoutKey: input.checkoutKey ?? null,
+      promoCode: input.promoCode ?? null,
+      newArrivalsOptIn: input.newArrivalsOptIn ?? false,
       items: input.items.map((item) =>
         item.setId
           ? { setId: item.setId, setChoices: item.setChoices ?? [], quantity: item.quantity }

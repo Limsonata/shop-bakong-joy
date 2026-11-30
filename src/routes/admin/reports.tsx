@@ -176,6 +176,33 @@ function ReportsPage() {
     [unsyncedWebOrders],
   );
 
+  const promoStats = useMemo(() => {
+    const byCode = new Map<
+      string,
+      { code: string; uses: number; discount: number; revenue: number }
+    >();
+    for (const order of webOrders) {
+      if (!order.promoCode || order.status === "cancelled") continue;
+      const row = byCode.get(order.promoCode) ?? {
+        code: order.promoCode,
+        uses: 0,
+        discount: 0,
+        revenue: 0,
+      };
+      row.uses += 1;
+      row.discount = round2(row.discount + order.discount);
+      row.revenue = round2(row.revenue + order.total);
+      byCode.set(order.promoCode, row);
+    }
+    const codes = [...byCode.values()].sort((a, b) => b.uses - a.uses);
+    return {
+      codes,
+      uses: codes.reduce((sum, row) => sum + row.uses, 0),
+      discount: round2(codes.reduce((sum, row) => sum + row.discount, 0)),
+      revenue: round2(codes.reduce((sum, row) => sum + row.revenue, 0)),
+    };
+  }, [webOrders]);
+
   const byChannel = useMemo(() => {
     if (!data) return [];
     const map = new Map<
@@ -405,6 +432,69 @@ function ReportsPage() {
                 tone={summary.netProfit >= 0 ? "good" : "bad"}
               />
             </div>
+          </section>
+
+          <section>
+            <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+              Promo codes (online)
+            </h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <StatCard
+                label="Discounts given"
+                value={formatPrice(promoStats.discount)}
+                hint="Cancelled orders are not counted"
+                tone="warn"
+              />
+              <StatCard
+                label="Orders using a code"
+                value={String(promoStats.uses)}
+                hint="Online checkout"
+              />
+              <StatCard
+                label="Revenue on those orders"
+                value={formatPrice(promoStats.revenue)}
+                hint="After the discount"
+                tone="good"
+              />
+            </div>
+            {promoStats.codes.length > 0 ? (
+              <Card className="mt-3">
+                <CardHeader>
+                  <CardTitle className="text-base">By code</CardTitle>
+                  <CardDescription>Every online order that used a code</CardDescription>
+                </CardHeader>
+                <CardContent className="overflow-x-auto p-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Code</TableHead>
+                        <TableHead className="text-right">Orders</TableHead>
+                        <TableHead className="text-right">Discount</TableHead>
+                        <TableHead className="text-right">Revenue</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {promoStats.codes.map((row) => (
+                        <TableRow key={row.code}>
+                          <TableCell className="font-mono font-medium">{row.code}</TableCell>
+                          <TableCell className="text-right tabular-nums">{row.uses}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatPrice(row.discount)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatPrice(row.revenue)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            ) : (
+              <p className="mt-3 text-sm text-muted-foreground">
+                No online order has used a promo code yet.
+              </p>
+            )}
           </section>
 
           <section>

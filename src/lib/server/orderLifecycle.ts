@@ -115,7 +115,7 @@ export function orderButtons(order: Pick<OrderRecord, "id" | "status" | "payment
       return [
         [
           {
-            text: order.payment_method === "cod" ? "✅ Delivered & cash collected" : "✅ Mark delivered",
+            text: order.payment_method === "cod" ? "✅ Delivered (courier has the cash)" : "✅ Mark delivered",
             callbackData: `st:done:${id}`,
           },
         ],
@@ -332,7 +332,7 @@ async function lowStockLines(supabase: SupabaseClient, items: OrderItemJson[]): 
  * (see PAYMENT_METHODS in src/lib/pos/types.ts) so the cash-up counts it right.
  *  - khqr       → paid by KHQR through PayWay, confirmed automatically
  *  - aba_manual → customer paid the shop's ABA QR, checked by hand
- *  - cod        → cash collected at the door
+ *  - cod        → cash collected at the door (by the courier; see Admin → COD)
  */
 export function posPaymentMethod(method: PaymentMethodDb | null | undefined): string {
   switch (method) {
@@ -420,6 +420,9 @@ export async function syncOrderWithPos(
 
   const order = await getOrder(supabase, orderId);
   const lines = await buildSaleLines(supabase, order.items ?? []);
+  // A delivered COD order: the courier has the cash until they hand it over
+  // (Admin → COD), so the sale starts unpaid and nothing goes in the cash book yet.
+  const codWithCourier = status === "done" && order.payment_method === "cod";
   const { error } = await supabase.rpc("record_online_sale", {
     payload: {
       orderId,
@@ -433,7 +436,8 @@ export async function syncOrderWithPos(
       deliveryFee: 0,
       deliveryStatus: status === "done" ? "delivered" : "preparing",
       discount: 0,
-      paid: Number(order.total) || 0,
+      paid: codWithCourier ? 0 : Number(order.total) || 0,
+      cod: codWithCourier,
       paymentMethod: posPaymentMethod(order.payment_method),
       note: `Online order ${orderRef(order)}`,
       items: lines,

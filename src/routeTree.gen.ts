@@ -21,20 +21,27 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminCategoriesRouteImport } from './routes/admin/categories'
+import { Route as AdminCodRouteImport } from './routes/admin/cod'
 import { Route as AdminContentRouteImport } from './routes/admin/content'
 import { Route as AdminCustomersRouteImport } from './routes/admin/customers'
 import { Route as AdminFeedbackRouteImport } from './routes/admin/feedback'
 import { Route as AdminFinanceRouteImport } from './routes/admin/finance'
 import { Route as AdminInventoryRouteImport } from './routes/admin/inventory'
 import { Route as AdminLoginRouteImport } from './routes/admin/login'
+import { Route as AdminNewArrivalsRouteImport } from './routes/admin/new-arrivals'
 import { Route as AdminOrdersRouteImport } from './routes/admin/orders'
 import { Route as AdminPosRouteImport } from './routes/admin/pos'
 import { Route as AdminProductsRouteImport } from './routes/admin/products'
+import { Route as AdminPromoCodesRouteImport } from './routes/admin/promo-codes'
 import { Route as AdminQuickSaleRouteImport } from './routes/admin/quick-sale'
+import { Route as AdminReorderRouteImport } from './routes/admin/reorder'
 import { Route as AdminReportsRouteImport } from './routes/admin/reports'
 import { Route as AdminSalesRouteImport } from './routes/admin/sales'
 import { Route as AdminSetsRouteImport } from './routes/admin/sets'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
+import { Route as AdminSlowStockRouteImport } from './routes/admin/slow-stock'
+import { Route as AdminStocktakeRouteImport } from './routes/admin/stocktake'
+import { Route as AdminSuppliersRouteImport } from './routes/admin/suppliers'
 import { Route as CheckoutBakongRouteImport } from './routes/checkout/bakong'
 import { Route as PayOrderIdRouteImport } from './routes/pay.$orderId'
 import { Route as ProductHandleRouteImport } from './routes/product/$handle'
@@ -105,6 +112,11 @@ const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
   path: '/admin/categories',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminCodRoute = AdminCodRouteImport.update({
+  id: '/admin/cod',
+  path: '/admin/cod',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminContentRoute = AdminContentRouteImport.update({
   id: '/admin/content',
   path: '/admin/content',
@@ -135,6 +147,11 @@ const AdminLoginRoute = AdminLoginRouteImport.update({
   path: '/admin/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminNewArrivalsRoute = AdminNewArrivalsRouteImport.update({
+  id: '/admin/new-arrivals',
+  path: '/admin/new-arrivals',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminOrdersRoute = AdminOrdersRouteImport.update({
   id: '/admin/orders',
   path: '/admin/orders',
@@ -150,9 +167,19 @@ const AdminProductsRoute = AdminProductsRouteImport.update({
   path: '/admin/products',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminPromoCodesRoute = AdminPromoCodesRouteImport.update({
+  id: '/admin/promo-codes',
+  path: '/admin/promo-codes',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminQuickSaleRoute = AdminQuickSaleRouteImport.update({
   id: '/admin/quick-sale',
   path: '/admin/quick-sale',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminReorderRoute = AdminReorderRouteImport.update({
+  id: '/admin/reorder',
+  path: '/admin/reorder',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminReportsRoute = AdminReportsRouteImport.update({
@@ -173,6 +200,21 @@ const AdminSetsRoute = AdminSetsRouteImport.update({
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
   id: '/admin/settings',
   path: '/admin/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSlowStockRoute = AdminSlowStockRouteImport.update({
+  id: '/admin/slow-stock',
+  path: '/admin/slow-stock',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminStocktakeRoute = AdminStocktakeRouteImport.update({
+  id: '/admin/stocktake',
+  path: '/admin/stocktake',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSuppliersRoute = AdminSuppliersRouteImport.update({
+  id: '/admin/suppliers',
+  path: '/admin/suppliers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CheckoutBakongRoute = CheckoutBakongRouteImport.update({
@@ -233,20 +275,27 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/cod': typeof AdminCodRoute
   '/admin/content': typeof AdminContentRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/new-arrivals': typeof AdminNewArrivalsRoute
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/pos': typeof AdminPosRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
+  '/admin/promo-codes': typeof AdminPromoCodesRoute
   '/admin/quick-sale': typeof AdminQuickSaleRoute
+  '/admin/reorder': typeof AdminReorderRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/sets': typeof AdminSetsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/slow-stock': typeof AdminSlowStockRoute
+  '/admin/stocktake': typeof AdminStocktakeRoute
+  '/admin/suppliers': typeof AdminSuppliersRoute
   '/checkout/bakong': typeof CheckoutBakongRoute
   '/pay/$orderId': typeof PayOrderIdRoute
   '/product/$handle': typeof ProductHandleRoute
@@ -270,20 +319,27 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/cod': typeof AdminCodRoute
   '/admin/content': typeof AdminContentRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/new-arrivals': typeof AdminNewArrivalsRoute
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/pos': typeof AdminPosRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
+  '/admin/promo-codes': typeof AdminPromoCodesRoute
   '/admin/quick-sale': typeof AdminQuickSaleRoute
+  '/admin/reorder': typeof AdminReorderRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/sets': typeof AdminSetsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/slow-stock': typeof AdminSlowStockRoute
+  '/admin/stocktake': typeof AdminStocktakeRoute
+  '/admin/suppliers': typeof AdminSuppliersRoute
   '/checkout/bakong': typeof CheckoutBakongRoute
   '/pay/$orderId': typeof PayOrderIdRoute
   '/product/$handle': typeof ProductHandleRoute
@@ -308,20 +364,27 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/track': typeof TrackRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/cod': typeof AdminCodRoute
   '/admin/content': typeof AdminContentRoute
   '/admin/customers': typeof AdminCustomersRoute
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/inventory': typeof AdminInventoryRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/new-arrivals': typeof AdminNewArrivalsRoute
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/pos': typeof AdminPosRoute
   '/admin/products': typeof AdminProductsRouteWithChildren
+  '/admin/promo-codes': typeof AdminPromoCodesRoute
   '/admin/quick-sale': typeof AdminQuickSaleRoute
+  '/admin/reorder': typeof AdminReorderRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/sales': typeof AdminSalesRoute
   '/admin/sets': typeof AdminSetsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/slow-stock': typeof AdminSlowStockRoute
+  '/admin/stocktake': typeof AdminStocktakeRoute
+  '/admin/suppliers': typeof AdminSuppliersRoute
   '/checkout/bakong': typeof CheckoutBakongRoute
   '/pay/$orderId': typeof PayOrderIdRoute
   '/product/$handle': typeof ProductHandleRoute
@@ -347,20 +410,27 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/track'
     | '/admin/categories'
+    | '/admin/cod'
     | '/admin/content'
     | '/admin/customers'
     | '/admin/feedback'
     | '/admin/finance'
     | '/admin/inventory'
     | '/admin/login'
+    | '/admin/new-arrivals'
     | '/admin/orders'
     | '/admin/pos'
     | '/admin/products'
+    | '/admin/promo-codes'
     | '/admin/quick-sale'
+    | '/admin/reorder'
     | '/admin/reports'
     | '/admin/sales'
     | '/admin/sets'
     | '/admin/settings'
+    | '/admin/slow-stock'
+    | '/admin/stocktake'
+    | '/admin/suppliers'
     | '/checkout/bakong'
     | '/pay/$orderId'
     | '/product/$handle'
@@ -384,20 +454,27 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/track'
     | '/admin/categories'
+    | '/admin/cod'
     | '/admin/content'
     | '/admin/customers'
     | '/admin/feedback'
     | '/admin/finance'
     | '/admin/inventory'
     | '/admin/login'
+    | '/admin/new-arrivals'
     | '/admin/orders'
     | '/admin/pos'
     | '/admin/products'
+    | '/admin/promo-codes'
     | '/admin/quick-sale'
+    | '/admin/reorder'
     | '/admin/reports'
     | '/admin/sales'
     | '/admin/sets'
     | '/admin/settings'
+    | '/admin/slow-stock'
+    | '/admin/stocktake'
+    | '/admin/suppliers'
     | '/checkout/bakong'
     | '/pay/$orderId'
     | '/product/$handle'
@@ -421,20 +498,27 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/track'
     | '/admin/categories'
+    | '/admin/cod'
     | '/admin/content'
     | '/admin/customers'
     | '/admin/feedback'
     | '/admin/finance'
     | '/admin/inventory'
     | '/admin/login'
+    | '/admin/new-arrivals'
     | '/admin/orders'
     | '/admin/pos'
     | '/admin/products'
+    | '/admin/promo-codes'
     | '/admin/quick-sale'
+    | '/admin/reorder'
     | '/admin/reports'
     | '/admin/sales'
     | '/admin/sets'
     | '/admin/settings'
+    | '/admin/slow-stock'
+    | '/admin/stocktake'
+    | '/admin/suppliers'
     | '/checkout/bakong'
     | '/pay/$orderId'
     | '/product/$handle'
@@ -459,20 +543,27 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TrackRoute: typeof TrackRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
+  AdminCodRoute: typeof AdminCodRoute
   AdminContentRoute: typeof AdminContentRoute
   AdminCustomersRoute: typeof AdminCustomersRoute
   AdminFeedbackRoute: typeof AdminFeedbackRoute
   AdminFinanceRoute: typeof AdminFinanceRoute
   AdminInventoryRoute: typeof AdminInventoryRoute
   AdminLoginRoute: typeof AdminLoginRoute
+  AdminNewArrivalsRoute: typeof AdminNewArrivalsRoute
   AdminOrdersRoute: typeof AdminOrdersRoute
   AdminPosRoute: typeof AdminPosRoute
   AdminProductsRoute: typeof AdminProductsRouteWithChildren
+  AdminPromoCodesRoute: typeof AdminPromoCodesRoute
   AdminQuickSaleRoute: typeof AdminQuickSaleRoute
+  AdminReorderRoute: typeof AdminReorderRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminSalesRoute: typeof AdminSalesRoute
   AdminSetsRoute: typeof AdminSetsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminSlowStockRoute: typeof AdminSlowStockRoute
+  AdminStocktakeRoute: typeof AdminStocktakeRoute
+  AdminSuppliersRoute: typeof AdminSuppliersRoute
   CheckoutBakongRoute: typeof CheckoutBakongRoute
   PayOrderIdRoute: typeof PayOrderIdRoute
   ProductHandleRoute: typeof ProductHandleRoute
@@ -569,6 +660,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCategoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/cod': {
+      id: '/admin/cod'
+      path: '/admin/cod'
+      fullPath: '/admin/cod'
+      preLoaderRoute: typeof AdminCodRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/content': {
       id: '/admin/content'
       path: '/admin/content'
@@ -611,6 +709,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/new-arrivals': {
+      id: '/admin/new-arrivals'
+      path: '/admin/new-arrivals'
+      fullPath: '/admin/new-arrivals'
+      preLoaderRoute: typeof AdminNewArrivalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/orders': {
       id: '/admin/orders'
       path: '/admin/orders'
@@ -632,11 +737,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminProductsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/promo-codes': {
+      id: '/admin/promo-codes'
+      path: '/admin/promo-codes'
+      fullPath: '/admin/promo-codes'
+      preLoaderRoute: typeof AdminPromoCodesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/quick-sale': {
       id: '/admin/quick-sale'
       path: '/admin/quick-sale'
       fullPath: '/admin/quick-sale'
       preLoaderRoute: typeof AdminQuickSaleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/reorder': {
+      id: '/admin/reorder'
+      path: '/admin/reorder'
+      fullPath: '/admin/reorder'
+      preLoaderRoute: typeof AdminReorderRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/reports': {
@@ -665,6 +784,27 @@ declare module '@tanstack/react-router' {
       path: '/admin/settings'
       fullPath: '/admin/settings'
       preLoaderRoute: typeof AdminSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/slow-stock': {
+      id: '/admin/slow-stock'
+      path: '/admin/slow-stock'
+      fullPath: '/admin/slow-stock'
+      preLoaderRoute: typeof AdminSlowStockRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/stocktake': {
+      id: '/admin/stocktake'
+      path: '/admin/stocktake'
+      fullPath: '/admin/stocktake'
+      preLoaderRoute: typeof AdminStocktakeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/suppliers': {
+      id: '/admin/suppliers'
+      path: '/admin/suppliers'
+      fullPath: '/admin/suppliers'
+      preLoaderRoute: typeof AdminSuppliersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/checkout/bakong': {
@@ -759,20 +899,27 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TrackRoute: TrackRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
+  AdminCodRoute: AdminCodRoute,
   AdminContentRoute: AdminContentRoute,
   AdminCustomersRoute: AdminCustomersRoute,
   AdminFeedbackRoute: AdminFeedbackRoute,
   AdminFinanceRoute: AdminFinanceRoute,
   AdminInventoryRoute: AdminInventoryRoute,
   AdminLoginRoute: AdminLoginRoute,
+  AdminNewArrivalsRoute: AdminNewArrivalsRoute,
   AdminOrdersRoute: AdminOrdersRoute,
   AdminPosRoute: AdminPosRoute,
   AdminProductsRoute: AdminProductsRouteWithChildren,
+  AdminPromoCodesRoute: AdminPromoCodesRoute,
   AdminQuickSaleRoute: AdminQuickSaleRoute,
+  AdminReorderRoute: AdminReorderRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminSalesRoute: AdminSalesRoute,
   AdminSetsRoute: AdminSetsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
+  AdminSlowStockRoute: AdminSlowStockRoute,
+  AdminStocktakeRoute: AdminStocktakeRoute,
+  AdminSuppliersRoute: AdminSuppliersRoute,
   CheckoutBakongRoute: CheckoutBakongRoute,
   PayOrderIdRoute: PayOrderIdRoute,
   ProductHandleRoute: ProductHandleRoute,

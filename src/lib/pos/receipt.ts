@@ -33,7 +33,7 @@ function esc(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function printArea(className: string): HTMLElement {
+export function printArea(className: string): HTMLElement {
   if (typeof window === "undefined") throw new Error("Printing is only available in the browser");
   let area = document.getElementById(PRINT_AREA_ID);
   if (!area) {
@@ -45,7 +45,7 @@ function printArea(className: string): HTMLElement {
   return area;
 }
 
-function setPrintPageStyle(css: string): void {
+export function setPrintPageStyle(css: string): void {
   let pageStyle = document.getElementById("receipt-page-size") as HTMLStyleElement | null;
   if (!pageStyle) {
     pageStyle = document.createElement("style");
@@ -509,7 +509,7 @@ export function isStandaloneWebApp(): boolean {
  * own app, so open the share sheet with the receipt image. Computers: use
  * the browser print dialog.
  */
-function prefersShareSheet(): boolean {
+export function prefersShareSheet(): boolean {
   if (typeof window === "undefined" || typeof navigator.share !== "function") return false;
   return isStandaloneWebApp() || window.matchMedia?.("(pointer: coarse)").matches === true;
 }

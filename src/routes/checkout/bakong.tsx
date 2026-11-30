@@ -1,7 +1,20 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { NOINDEX } from "@/lib/seo";
 import { useEffect, useRef, useMemo, useState, useCallback } from "react";
-import { ArrowLeft, Banknote, CheckCircle2, Copy, Download, Loader2, MapPin, Navigation, QrCode, Truck } from "lucide-react";
+import {
+  ArrowLeft,
+  Banknote,
+  CheckCircle2,
+  Copy,
+  Download,
+  Loader2,
+  MapPin,
+  Navigation,
+  QrCode,
+  Tag,
+  Truck,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCartStore } from "@/stores/cartStore";
 import { createOrder, orderNumber, type Order } from "@/lib/orderStore";
+import { checkPromoCode } from "@/lib/api/security.functions";
 import { getPaymentOptions } from "@/lib/api/payway.functions";
 import { OsmLocationPicker } from "@/components/site/OsmLocationPicker";
 
@@ -31,7 +45,10 @@ function loadMapsApi(): Promise<void> {
     script.src = `https://maps.googleapis.com/maps/api/js?key=${MAPS_KEY}&libraries=places`;
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => { mapsLoadPromise = null; reject(); };
+    script.onerror = () => {
+      mapsLoadPromise = null;
+      reject();
+    };
     document.head.appendChild(script);
   });
   return mapsLoadPromise;
@@ -51,8 +68,16 @@ function LocationPicker({
   disabled?: boolean;
 }) {
   const mapRef = useRef<HTMLDivElement>(null);
-  const mapInstanceRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
+  const mapInstanceRef = useRef<{
+    setCenter(p: { lat: number; lng: number }): void;
+    setZoom(n: number): void;
+    addListener(ev: string, cb: (e: { latLng: { lat(): number; lng(): number } }) => void): void;
+  } | null>(null);
+  const markerRef = useRef<{
+    setPosition(p: { lat: number; lng: number }): void;
+    getPosition(): { lat(): number; lng(): number };
+    addListener(ev: string, cb: () => void): void;
+  } | null>(null);
   const [mapsReady, setMapsReady] = useState(false);
   const [locating, setLocating] = useState(false);
   const callbackRef = useRef(onAddressChange);
@@ -60,16 +85,21 @@ function LocationPicker({
 
   useEffect(() => {
     if (!MAPS_KEY) return;
-    loadMapsApi().then(() => setMapsReady(true)).catch(() => {});
+    loadMapsApi()
+      .then(() => setMapsReady(true))
+      .catch(() => {});
   }, []);
 
   const geocode = useCallback((lat: number, lng: number) => {
     const input = document.getElementById("maps-autocomplete") as HTMLInputElement | null;
-    new window.google.maps.Geocoder().geocode({ location: { lat, lng } }, (results: any[]) => {
-      const addr = results?.[0]?.formatted_address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-      if (input) input.value = addr;
-      callbackRef.current(addr, lat, lng);
-    });
+    new window.google.maps.Geocoder().geocode(
+      { location: { lat, lng } },
+      (results: { formatted_address?: string }[] | null) => {
+        const addr = results?.[0]?.formatted_address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        if (input) input.value = addr;
+        callbackRef.current(addr, lat, lng);
+      },
+    );
   }, []);
 
   useEffect(() => {
@@ -88,7 +118,9 @@ function LocationPicker({
 
     const input = document.getElementById("maps-autocomplete") as HTMLInputElement | null;
     if (input) {
-      const ac = new g.maps.places.Autocomplete(input, { fields: ["formatted_address", "geometry"] });
+      const ac = new g.maps.places.Autocomplete(input, {
+        fields: ["formatted_address", "geometry"],
+      });
       ac.bindTo("bounds", map);
       ac.addListener("place_changed", () => {
         const place = ac.getPlace();
@@ -103,7 +135,7 @@ function LocationPicker({
     }
 
     if (!disabled) {
-      map.addListener("click", (e: any) => {
+      map.addListener("click", (e) => {
         const lat: number = e.latLng.lat();
         const lng: number = e.latLng.lng();
         marker.setPosition({ lat, lng });
@@ -218,11 +250,29 @@ function newCheckoutKey(): string {
 function Checkout() {
   const items = useCartStore((state) => state.items);
   const clearCart = useCartStore((state) => state.clearCart);
-  const [formData, setFormData] = useState({ name: "", phone: "", address: "", lat: 0, lng: 0 });
+  const [formData, setFormData] = useState({
+    name: "",
+    phone: "",
+    address: "",
+    lat: 0,
+    lng: 0,
+    newArrivals: false,
+  });
   const navigate = useNavigate();
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    label: string;
+    subtotal: number;
+    discount: number;
+    total: number;
+  } | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [checkingPromo, setCheckingPromo] = useState(false);
+  const promoCodeRef = useRef<string | null>(null);
   // One key per checkout attempt, so a repeated request returns the same order.
   const checkoutKeyRef = useRef(newCheckoutKey());
   // "qr" = real KHQR via ABA PayWay when it is set up, else the static ABA QR.
@@ -246,12 +296,26 @@ function Checkout() {
   };
 
   const totals = useMemo(() => {
-    const subtotal = items.reduce(
+    const cartSubtotal = items.reduce(
       (sum, item) => sum + Number.parseFloat(item.price.amount) * item.quantity,
       0,
     );
-    return { total: subtotal, currency: items[0]?.price.currencyCode ?? "USD" };
-  }, [items]);
+    const currency = items[0]?.price.currencyCode ?? "USD";
+    if (!appliedPromo) {
+      return {
+        subtotal: cartSubtotal,
+        discount: 0,
+        total: cartSubtotal,
+        currency,
+      };
+    }
+    return {
+      subtotal: appliedPromo.subtotal,
+      discount: appliedPromo.discount,
+      total: appliedPromo.total,
+      currency,
+    };
+  }, [items, appliedPromo]);
 
   const orderItems = useMemo(
     () =>
@@ -275,13 +339,95 @@ function Checkout() {
     checkoutKeyRef.current = newCheckoutKey();
   }, [orderItems, payMethod]);
 
+  useEffect(() => {
+    promoCodeRef.current = appliedPromo?.code ?? null;
+  }, [appliedPromo]);
+
+  const cartSignature = useMemo(
+    () =>
+      orderItems
+        .map((item) => `${item.setId ?? item.productId}:${item.variantId ?? ""}:${item.quantity}`)
+        .join("|"),
+    [orderItems],
+  );
+  const orderItemsRef = useRef(orderItems);
+  orderItemsRef.current = orderItems;
+
+  // The code is re-checked when the cart changes, so the discount stays right.
+  useEffect(() => {
+    const code = promoCodeRef.current;
+    if (!code || items.length === 0) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const result = await checkPromoCode({
+          data: { code, items: orderItemsRef.current },
+        });
+        if (cancelled) return;
+        if (result.ok) {
+          setAppliedPromo(result);
+          setPromoError(null);
+        } else {
+          setAppliedPromo(null);
+          setPromoError(result.reason);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setAppliedPromo(null);
+        setPromoError(error instanceof Error ? error.message : "Could not check the promo code");
+      }
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [cartSignature, items.length]);
+
+  const applyPromo = async () => {
+    const code = promoInput.trim();
+    if (!code) return;
+    if (items.length === 0) {
+      setPromoError("Add something to your cart first");
+      return;
+    }
+    setCheckingPromo(true);
+    setPromoError(null);
+    try {
+      const result = await checkPromoCode({ data: { code, items: orderItems } });
+      if (result.ok) {
+        setAppliedPromo(result);
+        setPromoInput(result.code);
+      } else {
+        setAppliedPromo(null);
+        setPromoError(result.reason);
+      }
+    } catch (error) {
+      setAppliedPromo(null);
+      setPromoError(error instanceof Error ? error.message : "Could not check the promo code");
+    } finally {
+      setCheckingPromo(false);
+    }
+  };
+
+  const removePromo = () => {
+    setAppliedPromo(null);
+    setPromoError(null);
+    setPromoInput("");
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     // A ref, not state: state only changes after a re-render, so a fast
     // double tap (or Enter + click) would otherwise send two orders.
     if (submittingRef.current) return;
-    if (items.length === 0) { toast.error("Your cart is empty"); return; }
-    if (!formData.address) { toast.error("Please enter a delivery location"); return; }
+    if (items.length === 0) {
+      toast.error("Your cart is empty");
+      return;
+    }
+    if (!formData.address) {
+      toast.error("Please enter a delivery location");
+      return;
+    }
 
     const hasPin = formData.lat !== 0 && formData.lng !== 0;
     submittingRef.current = true;
@@ -295,8 +441,11 @@ function Checkout() {
           : formData.address,
         paymentMethod: payMethod === "cod" ? "cod" : khqrEnabled ? "khqr" : "aba_manual",
         items: orderItems,
+        promoCode: appliedPromo?.code ?? null,
+        newArrivalsOptIn: formData.newArrivals,
         checkoutKey: checkoutKeyRef.current,
       });
+      setAppliedPromo(null);
       clearCart();
       checkoutKeyRef.current = newCheckoutKey();
       if (order.paymentMethod === "khqr") {
@@ -323,7 +472,8 @@ function Checkout() {
             <CheckCircle2 className="mx-auto h-12 w-12 text-primary" />
             <CardTitle>Order placed!</CardTitle>
             <CardDescription>
-              Your order is confirmed. {placedOrder.paymentMethod === "aba_manual"
+              Your order is confirmed.{" "}
+              {placedOrder.paymentMethod === "aba_manual"
                 ? "We'll verify your ABA QR payment shortly and then arrange delivery."
                 : "Our delivery team will contact you shortly to arrange delivery and collect payment."}
             </CardDescription>
@@ -338,7 +488,9 @@ function Checkout() {
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
               <Button asChild>
-                <Link to="/track" search={{ ref: orderNumber(placedOrder) }}>Track my order</Link>
+                <Link to="/track" search={{ ref: orderNumber(placedOrder) }}>
+                  Track my order
+                </Link>
               </Button>
               <Button asChild variant="outline">
                 <Link to="/shop">Continue shopping</Link>
@@ -387,6 +539,20 @@ function Checkout() {
                   />
                 </div>
               </div>
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={formData.newArrivals}
+                  onChange={(e) => setFormData({ ...formData, newArrivals: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+                />
+                <span>
+                  Tell me about new arrivals and offers
+                  <span className="block text-xs text-muted-foreground">
+                    We send these on Telegram or SMS after you order. Tick only if you want them.
+                  </span>
+                </span>
+              </label>
             </CardContent>
           </Card>
 
@@ -424,7 +590,11 @@ function Checkout() {
               <CardDescription>Choose how you'd like to pay for this order.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div role="radiogroup" aria-label="Payment method" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div
+                role="radiogroup"
+                aria-label="Payment method"
+                className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+              >
                 {(
                   [
                     {
@@ -435,7 +605,12 @@ function Checkout() {
                         ? "Any bank app · confirmed instantly"
                         : "Scan with any KHQR banking app",
                     },
-                    { id: "cod", icon: Truck, title: "Pay on delivery", desc: "Cash when we arrive" },
+                    {
+                      id: "cod",
+                      icon: Truck,
+                      title: "Pay on delivery",
+                      desc: "Cash when we arrive",
+                    },
                   ] as const
                 ).map(({ id, icon: Icon, title, desc }) => {
                   const active = payMethod === id;
@@ -454,7 +629,9 @@ function Checkout() {
                     >
                       <span
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-                          active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                          active
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted text-muted-foreground"
                         }`}
                       >
                         <Icon className="h-5 w-5" />
@@ -463,7 +640,9 @@ function Checkout() {
                         <span className="block font-medium">{title}</span>
                         <span className="block text-xs text-muted-foreground">{desc}</span>
                       </span>
-                      {active && <CheckCircle2 className="absolute right-3 top-3 h-5 w-5 text-primary" />}
+                      {active && (
+                        <CheckCircle2 className="absolute right-3 top-3 h-5 w-5 text-primary" />
+                      )}
                     </button>
                   );
                 })}
@@ -475,11 +654,14 @@ function Checkout() {
                   <div className="space-y-1">
                     <p>
                       After you place the order we show a KHQR code for exactly{" "}
-                      <strong>{totals.currency} {totals.total.toFixed(2)}</strong>.
+                      <strong>
+                        {totals.currency} {totals.total.toFixed(2)}
+                      </strong>
+                      .
                     </p>
                     <p className="text-muted-foreground">
-                      Scan it with ABA, ACLEDA, Wing, Bakong or any Cambodian bank app. Your order is
-                      confirmed automatically the moment the payment goes through.
+                      Scan it with ABA, ACLEDA, Wing, Bakong or any Cambodian bank app. Your order
+                      is confirmed automatically the moment the payment goes through.
                     </p>
                   </div>
                 </div>
@@ -585,8 +767,11 @@ function Checkout() {
                 <div className="flex items-center gap-3 rounded-2xl border bg-muted/30 p-4 text-sm">
                   <Banknote className="h-6 w-6 shrink-0 text-primary" />
                   <p>
-                    Prepare <strong>{totals.currency} {totals.total.toFixed(2)}</strong> in cash. Our
-                    delivery team will collect it when your order arrives.
+                    Prepare{" "}
+                    <strong>
+                      {totals.currency} {totals.total.toFixed(2)}
+                    </strong>{" "}
+                    in cash. Our delivery team will collect it when your order arrives.
                   </p>
                 </div>
               )}
@@ -652,10 +837,77 @@ function Checkout() {
                   </div>
                 ))
               )}
-              <div className="border-t pt-4">
-                <div className="flex items-center justify-between font-semibold">
+              {items.length > 0 ? (
+                <div className="space-y-2 border-t pt-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Promo code</span>
+                    {appliedPromo ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                        onClick={removePromo}
+                      >
+                        <X className="h-3.5 w-3.5" /> Remove
+                      </button>
+                    ) : null}
+                  </div>
+                  {appliedPromo ? (
+                    <div className="flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                      <Tag className="h-4 w-4 shrink-0" />
+                      <span className="font-medium">{appliedPromo.code}</span>
+                      <span className="text-xs">{appliedPromo.label}</span>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <Input
+                        value={promoInput}
+                        onChange={(event) => {
+                          setPromoInput(event.target.value.toUpperCase());
+                          setPromoError(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            void applyPromo();
+                          }
+                        }}
+                        placeholder="e.g. WELCOME10"
+                        autoComplete="off"
+                        disabled={checkingPromo}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void applyPromo()}
+                        disabled={checkingPromo || !promoInput.trim()}
+                      >
+                        {checkingPromo ? <Loader2 className="h-4 w-4 animate-spin" /> : "Apply"}
+                      </Button>
+                    </div>
+                  )}
+                  {promoError ? <p className="text-xs text-red-600">{promoError}</p> : null}
+                </div>
+              ) : null}
+              <div className="border-t pt-4 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Subtotal</span>
+                  <span>
+                    {totals.currency} {totals.subtotal.toFixed(2)}
+                  </span>
+                </div>
+                {totals.discount > 0 ? (
+                  <div className="mt-1 flex items-center justify-between text-emerald-700">
+                    <span>Promo {appliedPromo?.code}</span>
+                    <span>
+                      −{totals.currency} {totals.discount.toFixed(2)}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="mt-2 flex items-center justify-between font-semibold">
                   <span>Total</span>
-                  <span>{totals.currency} {totals.total.toFixed(2)}</span>
+                  <span>
+                    {totals.currency} {totals.total.toFixed(2)}
+                  </span>
                 </div>
               </div>
             </CardContent>

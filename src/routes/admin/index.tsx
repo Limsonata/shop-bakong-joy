@@ -181,9 +181,15 @@ function AdminDashboard() {
             <StatCard
               label="Owed by customers"
               value={formatPrice(summary.outstanding)}
-              hint={`${unpaidAll.length} sale${unpaidAll.length === 1 ? "" : "s"} with a balance`}
+              hint={
+                `${unpaidAll.length} sale${unpaidAll.length === 1 ? "" : "s"} with a balance` +
+                (summary.withCouriers > 0
+                  ? ` · ${formatPrice(summary.withCouriers)} with couriers`
+                  : "")
+              }
               icon={AlertTriangle}
               tone={summary.outstanding > 0 ? "warn" : "default"}
+              to={summary.withCouriers > 0 ? "/admin/cod" : undefined}
             />
             <StatCard
               label="Net profit"
@@ -207,6 +213,7 @@ function AdminDashboard() {
               hint={summary.lowStockCount === 1 ? "Product to reorder" : "Products to reorder"}
               icon={AlertTriangle}
               tone={summary.lowStockCount > 0 ? "warn" : "default"}
+              to="/admin/reorder"
             />
             <StatCard
               label="To prepare / send"
@@ -326,7 +333,7 @@ function AdminDashboard() {
                   </p>
                 ) : null}
                 <Button variant="outline" size="sm" className="mt-4 w-full" asChild>
-                  <Link to="/admin/inventory">Open stock</Link>
+                  <Link to="/admin/reorder">What to reorder</Link>
                 </Button>
               </CardContent>
             </Card>

@@ -4,6 +4,8 @@
  * - Till pages (/admin/pos, /admin/quick-sale): network first, cached copy when
  *   offline, so the till opens without internet. Their HTML holds no shop data
  *   (it loads in the browser after the admin check). Logging out deletes them.
+ *   Opening either till page also asks this worker (message "cache-till") to
+ *   save both pages and their files, so one online visit is enough.
  * - Everything else (API calls, server functions, Supabase, non-GET, other admin
  *   pages): untouched, never cached
  */
@@ -37,6 +39,50 @@ self.addEventListener("activate", (event) => {
       )
       .then(() => self.clients.claim()),
   );
+});
+
+const isAssetPath = (path) => path.startsWith("/assets/") || path.startsWith("/icons/");
+
+/** Cache a static file unless it's already cached. Failures are ignored. */
+async function cacheAsset(cache, href) {
+  try {
+    const url = new URL(href, self.location.origin);
+    if (url.origin !== self.location.origin || !isAssetPath(url.pathname)) return;
+    if (await cache.match(url.href)) return;
+    const response = await fetch(url.href);
+    if (response.ok) await cache.put(url.href, response);
+  } catch {
+    // Offline or gone: the next visit tries again.
+  }
+}
+
+/**
+ * Save both till pages and the files they need, so the till opens offline.
+ * The page asks for this whenever a till page is shown, because opening it
+ * through an in-app link (or on the very first visit, before this worker
+ * runs) never sends a page request through the fetch handler below.
+ */
+async function cacheTill(pageAssets) {
+  const [admin, statics] = await Promise.all([caches.open(ADMIN), caches.open(STATIC)]);
+  const assets = new Set(Array.isArray(pageAssets) ? pageAssets : []);
+  await Promise.all(
+    TILL_PAGES.map(async (path) => {
+      try {
+        const response = await fetch(path, { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) return;
+        const html = await response.clone().text();
+        for (const match of html.matchAll(/\/assets\/[^"'\s<>)]+/g)) assets.add(match[0]);
+        await admin.put(new Request(self.location.origin + path), response);
+      } catch {
+        // Offline: keep the copy already saved.
+      }
+    }),
+  );
+  await Promise.all([...assets].map((href) => cacheAsset(statics, href)));
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "cache-till") event.waitUntil(cacheTill(event.data.assets));
 });
 
 self.addEventListener("fetch", (event) => {

@@ -30,6 +30,8 @@ export interface StockItem {
   updatedAt: string;
   /** Website product this row is linked to (set by the product↔stock sync). */
   productId?: string | null;
+  /** Supplier of the last restock: the default for the next one. */
+  supplierId?: string | null;
 }
 
 /** stockIn - sold, never below zero for display purposes. */
@@ -161,9 +163,30 @@ export interface Sale {
   createdAt: string;
   /** Website order this sale came from (online channel only). */
   orderId?: string | null;
+  /** Courier who delivered it (cash on delivery). */
+  courierId?: string | null;
+  /**
+   * Cash on delivery: null = not COD; "with_courier" = delivered, the courier
+   * still holds the balance; "remitted" = the courier handed it over.
+   */
+  codStatus?: CodStatus | null;
+  codRemittanceId?: string | null;
 }
 
+export type CodStatus = "with_courier" | "remitted";
+
+/** Balance the courier is holding for this sale (0 unless it is with a courier). */
+export function courierDue(sale: Sale): number {
+  if (sale.status !== "confirmed" || sale.codStatus !== "with_courier") return 0;
+  return Math.max(round2(sale.total - sale.paid), 0);
+}
+
+/**
+ * What the customer still owes. A delivered COD sale is paid as far as the
+ * customer is concerned: the courier holds the money (see courierDue).
+ */
 export function balanceOwed(sale: Sale): number {
+  if (sale.codStatus === "with_courier") return 0;
   return Math.max(round2(sale.total - sale.paid), 0);
 }
 
@@ -175,9 +198,10 @@ export function saleProfit(sale: Sale): number {
   return round2(sale.subtotal - sale.discount - saleCost(sale));
 }
 
-export type PaymentState = "paid" | "deposit" | "unpaid";
+export type PaymentState = "paid" | "deposit" | "unpaid" | "courier";
 
 export function paymentState(sale: Sale): PaymentState {
+  if (courierDue(sale) > 0) return "courier";
   if (sale.paid <= 0) return "unpaid";
   return balanceOwed(sale) <= 0.001 ? "paid" : "deposit";
 }
@@ -287,6 +311,8 @@ export interface ShopSummary {
   collected: number;
   /** Money customers still owe on deposits. */
   outstanding: number;
+  /** COD balances couriers have collected but not handed over yet. */
+  withCouriers: number;
   cogs: number;
   grossProfit: number;
   /** Expenses other than inventory purchases (inventory is already in COGS). */

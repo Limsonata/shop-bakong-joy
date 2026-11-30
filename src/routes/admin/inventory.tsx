@@ -10,10 +10,12 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Tag,
   TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { LabelDialog } from "@/components/admin/LabelDialog";
 import { StatCard } from "@/components/admin/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -54,6 +56,8 @@ import {
   toCsv,
   updateStockItem,
 } from "@/lib/pos/store";
+import type { LabelRequest } from "@/lib/pos/labels";
+import { listSuppliers, type Supplier } from "@/lib/pos/suppliers";
 import { isLowStock, round2, stockLeft, type StockItem } from "@/lib/pos/types";
 
 export const Route = createFileRoute("/admin/inventory")({
@@ -80,6 +84,10 @@ function toForm(item: StockItem): ItemFormState {
 /** Damaged and lost remove units; a stock count sets the number on the shelf (up or down). */
 type WriteOffReason = "damaged" | "lost" | "recount";
 
+/** Restock supplier picker: a supplier id, "" (none) or OTHER_SUPPLIER (type a name). */
+const OTHER_SUPPLIER = "__other";
+const NO_SUPPLIER = "__none";
+
 const WRITE_OFF_LABEL: Record<WriteOffReason, string> = {
   damaged: "Damaged",
   lost: "Lost / stolen",
@@ -104,7 +112,18 @@ function InventoryPage() {
   const [restockCost, setRestockCost] = useState("");
   const [restockDelivery, setRestockDelivery] = useState("");
   const [restockSupplier, setRestockSupplier] = useState("");
+  const [restockSupplierId, setRestockSupplierId] = useState(NO_SUPPLIER);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [restockPostExpense, setRestockPostExpense] = useState(true);
+  const [restockLabels, setRestockLabels] = useState(false);
+
+  // Price labels: which items and how many of each.
+  const [labelRequests, setLabelRequests] = useState<LabelRequest[]>([]);
+  const [labelsOpen, setLabelsOpen] = useState(false);
+  const openLabels = (requests: LabelRequest[]) => {
+    setLabelRequests(requests);
+    setLabelsOpen(true);
+  };
 
   const [writeOffTarget, setWriteOffTarget] = useState<StockItem | null>(null);
   const [writeOffQty, setWriteOffQty] = useState("1");
@@ -124,6 +143,10 @@ function InventoryPage() {
 
   useEffect(() => {
     void load();
+    // Suppliers are optional: before the migration runs, restock takes a typed name.
+    listSuppliers()
+      .then(setSuppliers)
+      .catch(() => setSuppliers([]));
   }, []);
 
   const categories = useMemo(
@@ -240,7 +263,15 @@ function InventoryPage() {
     setRestockCost(String(item.cost));
     setRestockDelivery("");
     setRestockSupplier("");
+    setRestockSupplierId(
+      item.supplierId && suppliers.some((s) => s.id === item.supplierId)
+        ? item.supplierId
+        : suppliers.length
+          ? NO_SUPPLIER
+          : OTHER_SUPPLIER,
+    );
     setRestockPostExpense(true);
+    setRestockLabels(false);
   };
 
   const submitRestock = async () => {
@@ -263,7 +294,12 @@ function InventoryPage() {
         stockItemId: restockTarget.id,
         quantity,
         unitCost,
-        supplier: restockSupplier.trim() || undefined,
+        supplier:
+          restockSupplierId === OTHER_SUPPLIER ? restockSupplier.trim() || undefined : undefined,
+        supplierId:
+          restockSupplierId !== OTHER_SUPPLIER && restockSupplierId !== NO_SUPPLIER
+            ? restockSupplierId
+            : null,
         postExpense: restockPostExpense,
       });
       toast.success(
@@ -271,7 +307,9 @@ function InventoryPage() {
           ? `Added ${quantity} × ${restockTarget.name} and recorded ${formatPrice(round2(unitCost * quantity))} expense`
           : `Added ${quantity} × ${restockTarget.name}`,
       );
+      const restocked = restockTarget;
       setRestockTarget(null);
+      if (restockLabels) openLabels([{ item: restocked, copies: quantity }]);
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not record the restock");
@@ -320,6 +358,19 @@ function InventoryPage() {
       description="Quantity changes only — products are created on the Products page."
       actions={
         <>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={visible.length === 0}
+            onClick={() =>
+              openLabels(
+                visible.filter((item) => !item.archived).map((item) => ({ item, copies: 0 })),
+              )
+            }
+          >
+            <Tag className="mr-2 h-4 w-4" />
+            Labels
+          </Button>
           <Button variant="outline" size="sm" onClick={exportCsv}>
             <Download className="mr-2 h-4 w-4" />
             CSV
@@ -485,6 +536,15 @@ function InventoryPage() {
                       <Button variant="ghost" className="h-10" onClick={() => toggleArchive(item)}>
                         {item.archived ? "Restore" : "Archive"}
                       </Button>
+                      <Button
+                        variant="ghost"
+                        className="col-span-2 h-10"
+                        onClick={() =>
+                          openLabels([{ item, copies: Math.max(Math.min(left, 50), 1) }])
+                        }
+                      >
+                        <Tag className="mr-2 h-4 w-4" /> Price labels
+                      </Button>
                     </div>
                   </div>
                 );
@@ -599,6 +659,17 @@ function InventoryPage() {
                             >
                               <PackagePlus className="h-4 w-4" />
                               <span className="sr-only">Restock {item.sku}</span>
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                openLabels([{ item, copies: Math.max(Math.min(left, 50), 1) }])
+                              }
+                              title="Price labels"
+                            >
+                              <Tag className="h-4 w-4" />
+                              <span className="sr-only">Price labels for {item.sku}</span>
                             </Button>
                             <Button
                               variant="ghost"
@@ -752,13 +823,49 @@ function InventoryPage() {
 
             <div className="grid gap-2">
               <Label htmlFor="restock-supplier">Supplier (optional)</Label>
-              <Input
-                id="restock-supplier"
-                value={restockSupplier}
-                onChange={(event) => setRestockSupplier(event.target.value)}
-                placeholder="1688, Loda, Blue store…"
-              />
+              {suppliers.length ? (
+                <Select value={restockSupplierId} onValueChange={setRestockSupplierId}>
+                  <SelectTrigger id="restock-supplier">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_SUPPLIER}>No supplier</SelectItem>
+                    {suppliers.map((supplier) => (
+                      <SelectItem key={supplier.id} value={supplier.id}>
+                        {supplier.name}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={OTHER_SUPPLIER}>Other (type a name)</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : null}
+              {restockSupplierId === OTHER_SUPPLIER ? (
+                <Input
+                  id={suppliers.length ? undefined : "restock-supplier"}
+                  value={restockSupplier}
+                  onChange={(event) => setRestockSupplier(event.target.value)}
+                  placeholder="1688, Loda, Blue store…"
+                />
+              ) : null}
+              {suppliers.length ? (
+                <p className="text-xs text-muted-foreground">
+                  The supplier picked here is remembered for this item.{" "}
+                  <Link to="/admin/suppliers" className="text-primary">
+                    Manage suppliers
+                  </Link>
+                </p>
+              ) : null}
             </div>
+
+            <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
+              <Switch checked={restockLabels} onCheckedChange={setRestockLabels} />
+              <span>
+                Print price labels for these pieces
+                <span className="block text-xs text-muted-foreground">
+                  Opens the label printer after saving, one label per piece.
+                </span>
+              </span>
+            </label>
 
             <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
               <Switch checked={restockPostExpense} onCheckedChange={setRestockPostExpense} />
@@ -872,6 +979,7 @@ function InventoryPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <LabelDialog open={labelsOpen} onOpenChange={setLabelsOpen} requests={labelRequests} />
     </AdminShell>
   );
 }

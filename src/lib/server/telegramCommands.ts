@@ -127,8 +127,11 @@ async function lowText(supabase: SupabaseClient): Promise<string> {
 }
 
 async function owedText(supabase: SupabaseClient): Promise<string> {
-  const { owing, owed } = await loadOpenWork(supabase);
-  if (!owing.length) return "✅ Nobody owes money.";
+  const { owing, owed, withCourier, courierCash } = await loadOpenWork(supabase);
+  const courierLine = withCourier.length
+    ? `🚚 <b>With couriers:</b> ${money(courierCash)} from ${withCourier.length} COD deliver${withCourier.length === 1 ? "y" : "ies"} (Admin → COD)`
+    : null;
+  if (!owing.length) return ["✅ No customer owes money.", courierLine].filter(Boolean).join("\n");
   return [
     `💸 <b>Owed:</b> ${money(owed)} by ${owing.length} sale${owing.length === 1 ? "" : "s"}`,
     ...owing.slice(0, 25).map((sale) => {
@@ -136,6 +139,7 @@ async function owedText(supabase: SupabaseClient): Promise<string> {
       return `• ${escapeHtml(sale.code)} ${escapeHtml(sale.customer_name)} · ${money(balance)} of ${money(Number(sale.total))} · ${escapeHtml(sale.sold_at)}`;
     }),
     owing.length > 25 ? `…and ${owing.length - 25} more (Admin → Sales → Owing)` : null,
+    courierLine,
   ]
     .filter(Boolean)
     .join("\n");

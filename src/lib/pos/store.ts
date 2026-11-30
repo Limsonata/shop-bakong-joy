@@ -20,6 +20,8 @@ import {
 } from "./localBackend";
 import {
   DEFAULT_LOW_STOCK_AT,
+  balanceOwed,
+  courierDue,
   isRunningCost,
   localDate,
   lowStockProducts,
@@ -59,6 +61,7 @@ interface StockRow {
   note: string | null;
   updated_at: string;
   product_id: string | null;
+  supplier_id?: string | null;
 }
 
 function toStockItem(row: StockRow): StockItem {
@@ -78,6 +81,7 @@ function toStockItem(row: StockRow): StockItem {
     note: row.note ?? "",
     updatedAt: row.updated_at,
     productId: row.product_id ?? null,
+    supplierId: row.supplier_id ?? null,
   };
 }
 
@@ -114,6 +118,9 @@ interface SaleRow {
   note: string | null;
   created_at: string;
   order_id?: string | null;
+  courier_id?: string | null;
+  cod_status?: Sale["codStatus"];
+  cod_remittance_id?: string | null;
   sale_items?: SaleItemRow[] | null;
 }
 
@@ -139,6 +146,9 @@ function toSale(row: SaleRow): Sale {
     note: row.note ?? "",
     createdAt: row.created_at,
     orderId: row.order_id ?? null,
+    courierId: row.courier_id ?? null,
+    codStatus: row.cod_status ?? null,
+    codRemittanceId: row.cod_remittance_id ?? null,
     items: (row.sale_items ?? []).map(
       (item): SaleItem => ({
         id: item.id,
@@ -334,6 +344,8 @@ export interface RestockInput {
   quantity: number;
   unitCost?: number;
   supplier?: string;
+  /** Supplier from the Suppliers list (cloud only). Becomes the item's default. */
+  supplierId?: string | null;
   /** Post the purchase to the cash book as an Inventory expense. */
   postExpense: boolean;
 }
@@ -348,6 +360,8 @@ export async function restockItem(input: RestockInput): Promise<StockItem> {
       new_unit_cost: input.unitCost ?? null,
       supplier: input.supplier ?? null,
       post_expense: input.postExpense,
+      // Only sent when set, so restocks keep working before the migration runs.
+      ...(input.supplierId ? { p_supplier_id: input.supplierId } : {}),
     });
     if (error) fail("Could not record restock", error);
     return toStockItem(data as StockRow);
@@ -493,6 +507,25 @@ export async function listStockMovements(limit = 60): Promise<StockMovement[]> {
 }
 
 // ───────────────────────────────── sales ──────────────────────────────────
+
+/** Delivered cash-on-delivery sales whose cash is still with a courier (online database only). */
+export async function listCodSales(): Promise<Sale[]> {
+  if (!usingCloud || !supabase) return [];
+  const { data, error } = await supabase
+    .from("sales")
+    .select(SALE_SELECT)
+    .eq("status", "confirmed")
+    .eq("cod_status", "with_courier")
+    .order("sold_at", { ascending: true })
+    .limit(1000);
+  if (error) {
+    if (isMissingFunction(error) || /cod_status/.test(error.message)) {
+      throw new Error("Could not load COD deliveries: run the Supabase migration first");
+    }
+    fail("Could not load COD deliveries", error);
+  }
+  return (data as SaleRow[]).map(toSale);
+}
 
 export async function listSales(limit = 300): Promise<Sale[]> {
   if (usingCloud && supabase) {
@@ -699,10 +732,14 @@ export async function addSalePayment(
 
 export async function updateSale(
   saleId: string,
-  patch: Partial<Pick<Sale, "deliveryStatus" | "status" | "note" | "deliveryMethod">>,
+  patch: Partial<
+    Pick<Sale, "deliveryStatus" | "status" | "note" | "deliveryMethod" | "courierId" | "codStatus">
+  >,
 ): Promise<Sale> {
   if (usingCloud && supabase) {
     const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.courierId !== undefined) payload.courier_id = patch.courierId;
+    if (patch.codStatus !== undefined) payload.cod_status = patch.codStatus;
     if (patch.deliveryStatus) payload.delivery_status = patch.deliveryStatus;
     if (patch.status) payload.status = patch.status;
     if (patch.deliveryMethod) payload.delivery_method = patch.deliveryMethod;
@@ -1146,9 +1183,8 @@ export function summarise(
   const deliveryCharged = round2(live.reduce((sum, sale) => sum + sale.deliveryFee, 0));
   const billed = round2(live.reduce((sum, sale) => sum + sale.total, 0));
   const collected = round2(live.reduce((sum, sale) => sum + sale.paid, 0));
-  const outstanding = round2(
-    live.reduce((sum, sale) => sum + Math.max(sale.total - sale.paid, 0), 0),
-  );
+  const outstanding = round2(live.reduce((sum, sale) => sum + balanceOwed(sale), 0));
+  const withCouriers = round2(live.reduce((sum, sale) => sum + courierDue(sale), 0));
   const cogs = round2(
     live.reduce(
       (sum, sale) => sum + sale.items.reduce((line, item) => line + item.qty * item.unitCost, 0),
@@ -1192,6 +1228,7 @@ export function summarise(
     billed,
     collected,
     outstanding,
+    withCouriers,
     cogs,
     grossProfit: round2(revenue - cogs),
     runningCosts,

@@ -42,12 +42,17 @@ export type KhqrSession = {
 const EXPIRY_GRACE_MS = 30_000;
 
 function stateForOrder(order: OrderRecord): PaymentState | null {
-  if (order.status === "paid" || order.status === "shipped" || order.status === "done") return "paid";
+  if (order.status === "paid" || order.status === "shipped" || order.status === "done")
+    return "paid";
   if (order.status === "cancelled") return "cancelled";
   return null;
 }
 
-function session(order: OrderRecord, state: PaymentState, payment?: PaymentRow | null): KhqrSession {
+function session(
+  order: OrderRecord,
+  state: PaymentState,
+  payment?: PaymentRow | null,
+): KhqrSession {
   return {
     state,
     orderId: order.id,
@@ -115,7 +120,13 @@ export async function refreshKhqrPayment(
       // Paid, but not the full amount — leave it for the shop to sort out.
       await supabase
         .from("payments")
-        .update({ status: "declined", paid_amount: result.paidAmount, paid_currency: result.paidCurrency, raw: result.raw as object, updated_at: new Date().toISOString() })
+        .update({
+          status: "declined",
+          paid_amount: result.paidAmount,
+          paid_currency: result.paidCurrency,
+          raw: result.raw as object,
+          updated_at: new Date().toISOString(),
+        })
         .eq("id", payment.id);
       await notifyAdmins(supabase, {
         type: "payment_issue",
@@ -160,17 +171,24 @@ export async function startKhqrPayment(
   if (order.status !== "pending" || order.payment_method !== "khqr") return current;
 
   const tranId = newTranId();
+  const items = (order.items ?? []).map((item) => ({
+    name: item.title ?? "Item",
+    quantity: Number(item.quantity ?? 1),
+    price: Number(item.price ?? 0),
+  }));
+  const itemsTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  // A promo discount makes the items add up to more than the amount charged.
+  // ABA needs one consistent order, so the whole order is sent as one line then.
+  const discounted = Math.abs(itemsTotal - Number(order.total)) > 0.005;
   const qr = await generateQr({
     tranId,
     amount: Number(order.total),
     currency: order.currency,
     customerName: order.customer_name,
     phone: order.phone,
-    items: (order.items ?? []).map((item) => ({
-      name: item.title ?? "Item",
-      quantity: Number(item.quantity ?? 1),
-      price: Number(item.price ?? 0),
-    })),
+    items: discounted
+      ? [{ name: "BillieGrace order", quantity: 1, price: Number(order.total) }]
+      : items,
   });
 
   const { data: payment, error } = await supabase

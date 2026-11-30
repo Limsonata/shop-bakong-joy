@@ -7,6 +7,7 @@ import { shopToday } from "@/lib/server/supabaseAdmin";
 import { writeWithActor } from "@/lib/server/audit";
 import { isPayWayConfigured } from "@/lib/server/payway";
 import { RATE_LIMITS, enforceRateLimit } from "@/lib/server/rateLimit";
+import { PromoError, evaluatePromo } from "@/lib/server/promo";
 import {
   ORDER_COLUMNS,
   announceNewOrder,
@@ -101,6 +102,8 @@ const secureOrderSchema = z.object({
   address: z.string().trim().min(3).max(500),
   paymentMethod: z.enum(["khqr", "aba_manual", "cod"]).default("cod"),
   checkoutKey: z.string().uuid().optional().nullable(),
+  promoCode: z.string().trim().max(40).optional().nullable(),
+  newArrivalsOptIn: z.boolean().default(false),
   items: z
     .array(
       z
@@ -321,6 +324,142 @@ function selectVariant(product: ProductRow, variantId?: string | null): ProductV
   return product.variants?.find((variant) => variant.id === variantId) ?? null;
 }
 
+type OrderItemInput = z.infer<typeof secureOrderSchema>["items"][number];
+
+/**
+ * Price an order on the server from the database (never from the browser):
+ * single products at their variant price, sets at the set price. Throws a
+ * customer-friendly message when something is unavailable.
+ */
+async function priceOrderItems(serviceSupabase: SupabaseClient, items: OrderItemInput[]) {
+  // SET lines: load the sets so their products can be priced too.
+  const setIds = [...new Set(items.map((item) => item.setId).filter(Boolean))] as string[];
+  const setById = new Map<string, ProductSetRow>();
+  if (setIds.length > 0) {
+    const { data: sets, error: setsError } = await serviceSupabase
+      .from("product_sets")
+      .select("id, title, active, items, discount_type, discount_value")
+      .in("id", setIds);
+    if (setsError || !sets) throw new Error(setsError?.message || "Unable to price order");
+    for (const row of sets) setById.set(row.id, row as ProductSetRow);
+  }
+
+  const productIds = [
+    ...new Set([
+      ...items.map((item) => item.productId).filter(Boolean),
+      ...[...setById.values()].flatMap((set) => (set.items ?? []).map((c) => c.productId)),
+    ]),
+  ] as string[];
+  const { data: products, error: productsError } = await serviceSupabase
+    .from("products")
+    .select("id, handle, title, price, currency, image_url, in_stock, variants")
+    .in("id", productIds);
+
+  if (productsError || !products) {
+    throw new Error(productsError?.message || "Unable to price order");
+  }
+
+  const productById = new Map(products.map((row) => [row.id, row as ProductRow]));
+  let total = 0;
+  let currency: string | null = null;
+
+  const useCurrency = (itemCurrency: string) => {
+    if (currency && currency !== itemCurrency) {
+      throw new Error("Mixed-currency orders are not supported");
+    }
+    currency = itemCurrency;
+  };
+
+  type PricedItem = {
+    productId: string;
+    variantId: string | null;
+    title: string;
+    quantity: number;
+    price: number;
+    currency: string;
+    imageUrl?: string;
+    setId?: string;
+  };
+
+  const orderItems: PricedItem[] = items.flatMap((item): PricedItem[] => {
+    if (item.setId) {
+      const set = setById.get(item.setId);
+      if (!set || !set.active) throw new Error("One or more sets are unavailable");
+      const components = set.items ?? [];
+      if (components.length === 0) throw new Error(`${set.title} is unavailable`);
+
+      const resolved = components.map((component, index) => {
+        const product = productById.get(component.productId);
+        if (!product || !product.in_stock) throw new Error(`${set.title} is out of stock`);
+        const choice = item.setChoices?.find((c) => c.index === index)?.variantId;
+        const variants = product.variants ?? [];
+        // Fixed variant from the admin, else the customer's pick, else the only variant.
+        const variantId =
+          component.variantId ?? choice ?? (variants.length === 1 ? variants[0].id : null);
+        const variant = selectVariant(product, variantId);
+        if (variants.length > 0 && !variant) {
+          throw new Error(`Please choose a size/colour for ${product.title} in ${set.title}`);
+        }
+        if (variant && variant.availableForSale === false) {
+          throw new Error(`${product.title} in ${set.title} is unavailable`);
+        }
+        useCurrency(product.currency || "USD");
+        return { component, product, variant };
+      });
+
+      const pricing = priceSet(
+        resolved.map(({ component, product, variant }) => ({
+          unitPrice: Number(variant?.price ?? product.price),
+          quantity: component.quantity,
+        })),
+        set.discount_type,
+        Number(set.discount_value) || 0,
+      );
+      total += pricing.total * item.quantity;
+
+      return resolved.map(({ component, product, variant }, index) => ({
+        productId: product.id,
+        variantId: variant?.id ?? null,
+        title: `${set.title}: ${variant ? `${product.title} - ${variant.title}` : product.title}`,
+        quantity: component.quantity * item.quantity,
+        price: pricing.unitPrices[index],
+        currency: product.currency || "USD",
+        imageUrl: product.image_url ?? undefined,
+        setId: set.id,
+      }));
+    }
+
+    const product = productById.get(item.productId ?? "");
+    if (!product) throw new Error("One or more products are unavailable");
+    if (!product.in_stock) throw new Error(`${product.title} is out of stock`);
+
+    const variant = selectVariant(product, item.variantId);
+    if (item.variantId && !variant) throw new Error(`${product.title} variant is unavailable`);
+    if (variant && variant.availableForSale === false) {
+      throw new Error(`${product.title} variant is unavailable`);
+    }
+
+    const price = Number(variant?.price ?? product.price);
+    const itemCurrency = product.currency || "USD";
+    useCurrency(itemCurrency);
+    total += price * item.quantity;
+
+    return [
+      {
+        productId: product.id,
+        variantId: variant?.id ?? null,
+        title: variant ? `${product.title} - ${variant.title}` : product.title,
+        quantity: item.quantity,
+        price,
+        currency: itemCurrency,
+        imageUrl: product.image_url ?? undefined,
+      },
+    ];
+  });
+
+  return { orderItems, total, currency: currency ?? "USD" };
+}
+
 export const createSecureOrder = createServerFn({ method: "POST" })
   .inputValidator(secureOrderSchema)
   .handler(async ({ data }) => {
@@ -350,129 +489,16 @@ export const createSecureOrder = createServerFn({ method: "POST" })
       "Too many orders from this connection. Please wait a few minutes, or message us to order.",
     );
 
-    // SET lines: load the sets so their products can be priced too.
-    const setIds = [...new Set(data.items.map((item) => item.setId).filter(Boolean))] as string[];
-    const setById = new Map<string, ProductSetRow>();
-    if (setIds.length > 0) {
-      const { data: sets, error: setsError } = await serviceSupabase
-        .from("product_sets")
-        .select("id, title, active, items, discount_type, discount_value")
-        .in("id", setIds);
-      if (setsError || !sets) throw new Error(setsError?.message || "Unable to price order");
-      for (const row of sets) setById.set(row.id, row as ProductSetRow);
-    }
+    const priced = await priceOrderItems(serviceSupabase, data.items);
+    const { orderItems, currency } = priced;
+    const subtotal = Math.round(priced.total * 100) / 100;
 
-    const productIds = [
-      ...new Set([
-        ...data.items.map((item) => item.productId).filter(Boolean),
-        ...[...setById.values()].flatMap((set) => (set.items ?? []).map((c) => c.productId)),
-      ]),
-    ] as string[];
-    const { data: products, error: productsError } = await serviceSupabase
-      .from("products")
-      .select("id, handle, title, price, currency, image_url, in_stock, variants")
-      .in("id", productIds);
-
-    if (productsError || !products) {
-      throw new Error(productsError?.message || "Unable to price order");
-    }
-
-    const productById = new Map(products.map((row) => [row.id, row as ProductRow]));
-    let total = 0;
-    let currency: string | null = null;
-
-    const useCurrency = (itemCurrency: string) => {
-      if (currency && currency !== itemCurrency) {
-        throw new Error("Mixed-currency orders are not supported");
-      }
-      currency = itemCurrency;
-    };
-
-    type PricedItem = {
-      productId: string;
-      variantId: string | null;
-      title: string;
-      quantity: number;
-      price: number;
-      currency: string;
-      imageUrl?: string;
-      setId?: string;
-    };
-
-    const orderItems: PricedItem[] = data.items.flatMap((item): PricedItem[] => {
-      if (item.setId) {
-        const set = setById.get(item.setId);
-        if (!set || !set.active) throw new Error("One or more sets are unavailable");
-        const components = set.items ?? [];
-        if (components.length === 0) throw new Error(`${set.title} is unavailable`);
-
-        const resolved = components.map((component, index) => {
-          const product = productById.get(component.productId);
-          if (!product || !product.in_stock) throw new Error(`${set.title} is out of stock`);
-          const choice = item.setChoices?.find((c) => c.index === index)?.variantId;
-          const variants = product.variants ?? [];
-          // Fixed variant from the admin, else the customer's pick, else the only variant.
-          const variantId = component.variantId ?? choice ?? (variants.length === 1 ? variants[0].id : null);
-          const variant = selectVariant(product, variantId);
-          if (variants.length > 0 && !variant) {
-            throw new Error(`Please choose a size/colour for ${product.title} in ${set.title}`);
-          }
-          if (variant && variant.availableForSale === false) {
-            throw new Error(`${product.title} in ${set.title} is unavailable`);
-          }
-          useCurrency(product.currency || "USD");
-          return { component, product, variant };
-        });
-
-        const pricing = priceSet(
-          resolved.map(({ component, product, variant }) => ({
-            unitPrice: Number(variant?.price ?? product.price),
-            quantity: component.quantity,
-          })),
-          set.discount_type,
-          Number(set.discount_value) || 0,
-        );
-        total += pricing.total * item.quantity;
-
-        return resolved.map(({ component, product, variant }, index) => ({
-          productId: product.id,
-          variantId: variant?.id ?? null,
-          title: `${set.title}: ${variant ? `${product.title} - ${variant.title}` : product.title}`,
-          quantity: component.quantity * item.quantity,
-          price: pricing.unitPrices[index],
-          currency: product.currency || "USD",
-          imageUrl: product.image_url ?? undefined,
-          setId: set.id,
-        }));
-      }
-
-      const product = productById.get(item.productId ?? "");
-      if (!product) throw new Error("One or more products are unavailable");
-      if (!product.in_stock) throw new Error(`${product.title} is out of stock`);
-
-      const variant = selectVariant(product, item.variantId);
-      if (item.variantId && !variant) throw new Error(`${product.title} variant is unavailable`);
-      if (variant && variant.availableForSale === false) {
-        throw new Error(`${product.title} variant is unavailable`);
-      }
-
-      const price = Number(variant?.price ?? product.price);
-      const itemCurrency = product.currency || "USD";
-      useCurrency(itemCurrency);
-      total += price * item.quantity;
-
-      return [
-        {
-          productId: product.id,
-          variantId: variant?.id ?? null,
-          title: variant ? `${product.title} - ${variant.title}` : product.title,
-          quantity: item.quantity,
-          price,
-          currency: itemCurrency,
-          imageUrl: product.image_url ?? undefined,
-        },
-      ];
-    });
+    // Promo code: checked again here (the checkout preview can be stale).
+    const promo = data.promoCode
+      ? await evaluatePromo(serviceSupabase, data.promoCode, subtotal)
+      : null;
+    const discount = promo?.discount ?? 0;
+    const total = Math.round((subtotal - discount) * 100) / 100;
 
     const userId = await getUserIdFromToken(data.accessToken);
 
@@ -484,6 +510,9 @@ export const createSecureOrder = createServerFn({ method: "POST" })
     let order: OrderRecord | null = null;
     let lastError: string | null = null;
     let sendKey = Boolean(checkoutKey);
+    // Promo / opt-in columns (migration 20261202090000). Without them, an
+    // order with no promo is still saved; a promo order is refused.
+    let sendPromoColumns = true;
     // Retry on the (very unlikely) chance the random reference already exists.
     for (let attempt = 0; attempt < 4 && !order; attempt++) {
       const { data: inserted, error: orderError } = await serviceSupabase
@@ -493,14 +522,22 @@ export const createSecureOrder = createServerFn({ method: "POST" })
           customer_name: data.customerName,
           phone: data.phone,
           address: data.address,
-          total: Math.round(total * 100) / 100,
-          currency: currency ?? "USD",
+          total,
+          currency,
           bakong_reference: generateOrderReference(),
           bakong_transaction_id: null,
           payment_method: data.paymentMethod,
           status: "pending",
           items: orderItems,
           ...(sendKey ? { checkout_key: checkoutKey } : {}),
+          ...(sendPromoColumns
+            ? {
+                subtotal,
+                discount,
+                promo_code: promo?.code ?? null,
+                new_arrivals_opt_in: data.newArrivalsOptIn,
+              }
+            : {}),
         })
         .select(ORDER_COLUMNS)
         .single();
@@ -512,6 +549,16 @@ export const createSecureOrder = createServerFn({ method: "POST" })
         if (existing) return existing;
         lastError = "Your order is already being placed. Please check My Orders.";
         break;
+      } else if (
+        sendPromoColumns &&
+        (orderError?.code === "PGRST204" || orderError?.code === "42703") &&
+        /subtotal|discount|promo_code|new_arrivals/.test(orderError.message)
+      ) {
+        if (promo) {
+          lastError = "Promo codes are not available right now. Please remove the code.";
+          break;
+        }
+        sendPromoColumns = false;
       } else if (sendKey && (orderError?.code === "PGRST204" || orderError?.code === "42703")) {
         // checkout_key column not there yet (migration not run): save without it.
         sendKey = false;
@@ -985,9 +1032,17 @@ async function assertSetProductsExist(
   items: SetComponentRow[],
 ): Promise<void> {
   const ids = [...new Set(items.map((item) => item.productId))];
-  const { data, error } = await supabase.from("products").select("id, title, variants").in("id", ids);
+  const { data, error } = await supabase
+    .from("products")
+    .select("id, title, variants")
+    .in("id", ids);
   if (error) throw new Error(error.message);
-  const byId = new Map((data ?? []).map((row) => [row.id as string, row as Pick<ProductRow, "id" | "title" | "variants">]));
+  const byId = new Map(
+    (data ?? []).map((row) => [
+      row.id as string,
+      row as Pick<ProductRow, "id" | "title" | "variants">,
+    ]),
+  );
   for (const item of items) {
     const product = byId.get(item.productId);
     if (!product) throw new Error("One of the selected products no longer exists");
@@ -1007,8 +1062,7 @@ export const createAdminSet = createServerFn({ method: "POST" })
     const baseHandle = generateHandle(data.input.title) || "set";
     // Retry with a short suffix if another set already uses this handle.
     for (let attempt = 0; attempt < 4; attempt++) {
-      const handle =
-        attempt === 0 ? baseHandle : `${baseHandle}-${randomBytes(2).toString("hex")}`;
+      const handle = attempt === 0 ? baseHandle : `${baseHandle}-${randomBytes(2).toString("hex")}`;
       const { data: row, error } = await supabase
         .from("product_sets")
         .insert({ ...setInputToDbRow(data.input), handle })
@@ -1087,6 +1141,43 @@ export const retryAdminOrderPosSync = createServerFn({ method: "POST" })
   });
 
 /**
+ * Checkout preview: price the cart on the server and apply a promo code.
+ * The order itself checks the code again when it is placed.
+ */
+export const checkPromoCode = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      code: z.string().trim().min(1).max(40),
+      items: secureOrderSchema.shape.items,
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = createServiceClient();
+    await enforceRateLimit(
+      supabase,
+      RATE_LIMITS.promo,
+      undefined,
+      "Too many tries. Please wait a few minutes and try the code again.",
+    );
+    const { total } = await priceOrderItems(supabase, data.items);
+    const subtotal = Math.round(total * 100) / 100;
+    try {
+      const promo = await evaluatePromo(supabase, data.code, subtotal);
+      return {
+        ok: true as const,
+        code: promo.code,
+        label: promo.label,
+        subtotal,
+        discount: promo.discount,
+        total: Math.round((subtotal - promo.discount) * 100) / 100,
+      };
+    } catch (error) {
+      if (error instanceof PromoError) return { ok: false as const, reason: error.message };
+      throw error;
+    }
+  });
+
+/**
  * Public order tracking: needs the order reference AND the phone number used
  * at checkout, so nobody can look up other people's orders.
  */
@@ -1108,7 +1199,8 @@ export const trackOrder = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error("Could not look up the order");
     const order = row as unknown as OrderRecord | null;
-    const digits = (value: string) => value.replace(/\D/g, "").replace(/^855/, "").replace(/^0/, "");
+    const digits = (value: string) =>
+      value.replace(/\D/g, "").replace(/^855/, "").replace(/^0/, "");
     if (!order || digits(order.phone) !== digits(data.phone)) return null;
     return {
       id: order.id,

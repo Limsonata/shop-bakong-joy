@@ -24,6 +24,8 @@ type SaleRow = {
   status: string;
   total: number | string;
   paid: number | string;
+  /** Set after migration 20261130090000 (cash on delivery). */
+  cod_status?: string | null;
 };
 
 type FinanceRow = {
@@ -112,8 +114,9 @@ export async function loadOpenWork(supabase: SupabaseClient) {
   const [openSales, stock] = await Promise.all([
     allRows<SaleRow>("open sales", (from, to) =>
       supabase
+        // "*" so this still works before the cod_status column exists.
         .from("sales")
-        .select(SALE_COLUMNS, { count: "exact" })
+        .select("*", { count: "exact" })
         .eq("status", "confirmed")
         .order("id")
         .range(from, to),
@@ -130,12 +133,26 @@ export async function loadOpenWork(supabase: SupabaseClient) {
   const toSend = openSales
     .filter((sale) => sale.delivery_status === "preparing" && sale.delivery_method !== "Pickup")
     .sort((a, b) => b.sold_at.localeCompare(a.sold_at));
+  const balance = (sale: SaleRow) => Number(sale.total) - Number(sale.paid);
+  // A delivered COD sale is owed by the courier, not the customer.
+  const withCourier = openSales.filter(
+    (sale) => sale.cod_status === "with_courier" && balance(sale) > 0.004,
+  );
   const owing = openSales
-    .filter((sale) => Number(sale.total) - Number(sale.paid) > 0.004)
+    .filter((sale) => sale.cod_status !== "with_courier" && balance(sale) > 0.004)
     .sort((a, b) => b.sold_at.localeCompare(a.sold_at));
-  const owed = round2(owing.reduce((sum, sale) => sum + Number(sale.total) - Number(sale.paid), 0));
+  const owed = round2(owing.reduce((sum, sale) => sum + balance(sale), 0));
+  const courierCash = round2(withCourier.reduce((sum, sale) => sum + balance(sale), 0));
   const stockItems = stock.map(toStockItem);
-  return { toSend, owing, owed, stockItems, low: lowStockProducts(stockItems) };
+  return {
+    toSend,
+    owing,
+    owed,
+    withCourier,
+    courierCash,
+    stockItems,
+    low: lowStockProducts(stockItems),
+  };
 }
 
 export async function buildDailySummary(
@@ -203,7 +220,7 @@ export async function buildDailySummary(
     }
   }
 
-  const { toSend, owing, owed, low } = open;
+  const { toSend, owing, owed, withCourier, courierCash, low } = open;
   const base = (getEnv("APP_URL") || getEnv("VITE_APP_URL"))?.replace(/\/$/, "");
   const lines: Array<string | null> = [
     `🌙 <b>Daily summary · ${escapeHtml(date)}</b>`,
@@ -238,6 +255,9 @@ export async function buildDailySummary(
       .map((sale) => `• ${escapeHtml(sale.code)} ${escapeHtml(sale.customer_name)}`),
     "",
     `<b>Owed by customers:</b> ${money(owed)} (${owing.length})`,
+    withCourier.length
+      ? `<b>Cash with couriers:</b> ${money(courierCash)} (${withCourier.length} COD deliver${withCourier.length === 1 ? "y" : "ies"} not handed over)`
+      : null,
     "",
     `<b>Low stock:</b> ${low.length} product${low.length === 1 ? "" : "s"}`,
     ...low
@@ -274,6 +294,11 @@ const BACKUP_TABLES: Array<[string, string, boolean]> = [
   ["payments", "payments", false],
   ["stockMovements", "stock_movements", true],
   ["cashUps", "cash_ups", false],
+  ["suppliers", "suppliers", false],
+  ["stocktakes", "stocktakes", false],
+  ["stocktakeLines", "stocktake_lines", false],
+  ["couriers", "couriers", false],
+  ["codRemittances", "cod_remittances", false],
   ["siteContent", "site_content", false],
 ];
 

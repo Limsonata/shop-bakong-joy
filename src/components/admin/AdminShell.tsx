@@ -3,6 +3,11 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   BarChart3,
   Boxes,
+  ClipboardCheck,
+  Factory,
+  HandCoins,
+  Hourglass,
+  PackagePlus,
   LayoutDashboard,
   Layers,
   MessageSquare,
@@ -16,8 +21,10 @@ import {
   FileText,
   Truck,
   LogOut,
+  Megaphone,
   Menu,
   Store,
+  TicketPercent,
   Users,
 } from "lucide-react";
 import { logout } from "@/lib/auth";
@@ -32,7 +39,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 /**
  * Admin navigation grouped so it is easy to scan:
  * - Selling: things you do every day (dashboard, record a sale, online orders)
- * - Shop: what you sell (products, categories, stock)
+ * - Shop: what you sell (products, categories, stock, counts, reordering)
  * - Money: money in and out (sales history, expenses, reports)
  * - Website: the public site (content, customer feedback, settings)
  */
@@ -53,13 +60,25 @@ const NAV_GROUPS = [
       { to: "/admin/sets", label: "Sets", icon: Layers },
       { to: "/admin/categories", label: "Categories", icon: Palette },
       { to: "/admin/inventory", label: "Stock", icon: Boxes },
+      { to: "/admin/stocktake", label: "Stocktake", icon: ClipboardCheck },
+      { to: "/admin/reorder", label: "Reorder", icon: PackagePlus },
+      { to: "/admin/slow-stock", label: "Slow stock", icon: Hourglass },
+      { to: "/admin/suppliers", label: "Suppliers", icon: Factory },
+    ],
+  },
+  {
+    label: "Customers",
+    items: [
+      { to: "/admin/customers", label: "Customers", icon: Users },
+      { to: "/admin/new-arrivals", label: "New arrivals", icon: Megaphone },
+      { to: "/admin/promo-codes", label: "Promo codes", icon: TicketPercent },
     ],
   },
   {
     label: "Money",
     items: [
       { to: "/admin/sales", label: "Sales", icon: Receipt },
-      { to: "/admin/customers", label: "Customers", icon: Users },
+      { to: "/admin/cod", label: "COD & couriers", icon: HandCoins },
       { to: "/admin/finance", label: "Cash book", icon: ScrollText },
       { to: "/admin/reports", label: "Reports", icon: BarChart3 },
     ],

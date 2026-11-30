@@ -12,6 +12,7 @@ import {
   Truck,
   XCircle,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -110,7 +111,7 @@ function nextAction(
   if (order.status === "paid") return { label: "Mark shipped", status: "shipped", icon: Truck };
   if (order.status === "shipped") {
     return {
-      label: order.paymentMethod === "cod" ? "Delivered & cash collected" : "Mark delivered",
+      label: order.paymentMethod === "cod" ? "Delivered (courier has the cash)" : "Mark delivered",
       status: "done",
       icon: CheckCircle2,
     };
@@ -454,7 +455,12 @@ function OrdersAdmin() {
                       <p className="text-xs font-medium uppercase text-muted-foreground">
                         Customer
                       </p>
-                      <p className="font-medium">{order.customerName}</p>
+                      <p className="flex flex-wrap items-center gap-2 font-medium">
+                        {order.customerName}
+                        {order.newArrivalsOptIn ? (
+                          <Badge variant="secondary">New arrivals opt-in</Badge>
+                        ) : null}
+                      </p>
                       <a
                         href={`tel:${order.phone}`}
                         className="inline-flex items-center gap-1 text-primary"
@@ -493,6 +499,22 @@ function OrdersAdmin() {
                         </div>
                       ))}
                     </div>
+                    {order.discount > 0 ? (
+                      <div className="mt-2 space-y-1 border-t pt-2 text-sm">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Subtotal</span>
+                          <span>{money(order.subtotal, order.currency)}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-emerald-700">
+                          <span>Promo {order.promoCode}</span>
+                          <span>−{money(order.discount, order.currency)}</span>
+                        </div>
+                        <div className="flex items-center justify-between font-medium">
+                          <span>Total</span>
+                          <span>{money(order.total, order.currency)}</span>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 border-t pt-3">

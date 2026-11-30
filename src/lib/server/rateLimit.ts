@@ -60,4 +60,6 @@ export const RATE_LIMITS = {
   order: { bucket: "order", max: 10, windowSeconds: 600 },
   /** Order tracking lookups: 10 per 10 minutes per IP (reference guessing). */
   track: { bucket: "track", max: 10, windowSeconds: 600 },
+  /** Promo code checks at checkout: 20 per 10 minutes per IP (code guessing). */
+  promo: { bucket: "promo", max: 20, windowSeconds: 600 },
 } satisfies Record<string, RateLimitRule>;

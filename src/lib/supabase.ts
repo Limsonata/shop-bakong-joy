@@ -55,6 +55,10 @@ export interface DbOrder {
   phone: string;
   address: string;
   total: number;
+  subtotal?: number | null;
+  discount?: number | null;
+  promo_code?: string | null;
+  new_arrivals_opt_in?: boolean | null;
   currency: string;
   bakong_reference: string | null;
   bakong_transaction_id: string | null;
