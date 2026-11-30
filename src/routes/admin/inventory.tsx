@@ -8,6 +8,7 @@ import {
   PackageMinus,
   PackagePlus,
   Pencil,
+  Plus,
   RefreshCw,
   Search,
   Tag,
@@ -50,6 +51,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatPrice } from "@/lib/format";
 import {
   adjustStock,
+  addFinanceEntry,
+  createStockItem,
   downloadFile,
   listStockItems,
   restockItem,
@@ -58,7 +61,14 @@ import {
 } from "@/lib/pos/store";
 import type { LabelRequest } from "@/lib/pos/labels";
 import { listSuppliers, type Supplier } from "@/lib/pos/suppliers";
-import { isLowStock, round2, stockLeft, type StockItem } from "@/lib/pos/types";
+import {
+  DEFAULT_LOW_STOCK_AT,
+  isLowStock,
+  localDate,
+  round2,
+  stockLeft,
+  type StockItem,
+} from "@/lib/pos/types";
 
 export const Route = createFileRoute("/admin/inventory")({
   head: () => ({ meta: [{ title: "Stock - Admin" }] }),
@@ -87,6 +97,33 @@ type WriteOffReason = "damaged" | "lost" | "recount";
 /** Restock supplier picker: a supplier id, "" (none) or OTHER_SUPPLIER (type a name). */
 const OTHER_SUPPLIER = "__other";
 const NO_SUPPLIER = "__none";
+const NEW_STOCK_ITEM = "__new__";
+
+/** One line of a New Stock batch — an existing stock row to restock or a fresh item. */
+interface BatchLine {
+  key: string;
+  /** "__new__" = create a fresh stock item instead of restocking an existing row. */
+  stockItemId: string;
+  quantity: string;
+  cost: string;
+  name: string;
+  category: string;
+  size: string;
+  color: string;
+  price: string;
+}
+
+const newBatchLine = (): BatchLine => ({
+  key: `batch-line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  stockItemId: NEW_STOCK_ITEM,
+  quantity: "1",
+  cost: "",
+  name: "",
+  category: "Other",
+  size: "",
+  color: "",
+  price: "0",
+});
 
 const WRITE_OFF_LABEL: Record<WriteOffReason, string> = {
   damaged: "Damaged",
@@ -116,6 +153,15 @@ function InventoryPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [restockPostExpense, setRestockPostExpense] = useState(true);
   const [restockLabels, setRestockLabels] = useState(false);
+
+  // New stock batch: several different items from one supplier shipment,
+  // with a single delivery fee for the whole box.
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchDelivery, setBatchDelivery] = useState("");
+  const [batchSupplierId, setBatchSupplierId] = useState(NO_SUPPLIER);
+  const [batchSupplier, setBatchSupplier] = useState("");
+  const [batchPostExpense, setBatchPostExpense] = useState(true);
+  const [batchLines, setBatchLines] = useState<BatchLine[]>([newBatchLine()]);
 
   // Price labels: which items and how many of each.
   const [labelRequests, setLabelRequests] = useState<LabelRequest[]>([]);
@@ -318,6 +364,100 @@ function InventoryPage() {
     }
   };
 
+  const updateBatchLine = (key: string, patch: Partial<BatchLine>) => {
+    setBatchLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+  };
+
+  const addBatchLine = () => {
+    setBatchLines((prev) => [...prev, newBatchLine()]);
+  };
+
+  const removeBatchLine = (key: string) => {
+    setBatchLines((prev) => prev.filter((line) => line.key !== key));
+  };
+
+  const submitBatchRestock = async () => {
+    const lines = batchLines
+      .map((line) => ({
+        key: line.key,
+        stockItemId: line.stockItemId,
+        quantity: Math.max(Number(line.quantity) || 0, 0),
+        cost: Number(line.cost) || 0,
+        name: line.name.trim(),
+        category: line.category.trim() || "Other",
+        size: line.size.trim(),
+        color: line.color.trim(),
+        price: Math.max(Number(line.price) || 0, 0),
+      }))
+      .filter((line) => line.quantity > 0 && (line.stockItemId !== NEW_STOCK_ITEM || line.name));
+    const totalQty = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const deliveryFee = batchDelivery.trim() === "" ? 0 : Number(batchDelivery);
+    if (lines.length === 0) return toast.error("Add the items in this shipment first");
+    if (!Number.isFinite(deliveryFee) || deliveryFee < 0)
+      return toast.error("Enter a valid delivery fee");
+    if (totalQty <= 0) return toast.error("Quantities must be bigger than zero");
+
+    setSaving(true);
+    try {
+      // One delivery fee per shipment — spread it across every unit received.
+      for (const line of lines) {
+        const unitCost =
+          line.cost + (deliveryFee > 0 ? (deliveryFee * line.quantity) / totalQty : 0);
+        if (line.stockItemId !== NEW_STOCK_ITEM) {
+          await restockItem({
+            stockItemId: line.stockItemId,
+            quantity: line.quantity,
+            unitCost,
+            supplier:
+              batchSupplierId === OTHER_SUPPLIER ? batchSupplier.trim() || undefined : undefined,
+            supplierId:
+              batchSupplierId !== OTHER_SUPPLIER && batchSupplierId !== NO_SUPPLIER
+                ? batchSupplierId
+                : null,
+            postExpense: batchPostExpense,
+          });
+          continue;
+        }
+        const created = await createStockItem({
+          sku: "",
+          name: line.name,
+          category: line.category,
+          size: line.size,
+          color: line.color,
+          cost: unitCost,
+          price: line.price,
+          stockIn: line.quantity,
+          lowStockAt: DEFAULT_LOW_STOCK_AT,
+        });
+        const landed = unitCost * line.quantity;
+        if (batchPostExpense && landed > 0) {
+          await addFinanceEntry({
+            entryDate: localDate(),
+            kind: "expense",
+            description: `Restock ${line.quantity} x ${line.name}`,
+            category: "Inventory",
+            amount: round2(landed),
+            method: "cash",
+          });
+        }
+      }
+      toast.success(
+        `Added ${totalQty} unit(s) across ${lines.length} item(s) — delivery ${formatPrice(round2(deliveryFee))}`,
+      );
+      setBatchOpen(false);
+      setBatchDelivery("");
+      setBatchSupplierId(NO_SUPPLIER);
+      setBatchSupplier("");
+      setBatchPostExpense(true);
+      setBatchLines([newBatchLine()]);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not record the batch restock");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const toggleArchive = async (item: StockItem) => {
     try {
       await updateStockItem(item.id, { archived: !item.archived });
@@ -358,6 +498,20 @@ function InventoryPage() {
       description="Quantity changes only — products are created on the Products page."
       actions={
         <>
+          <Button
+            size="sm"
+            onClick={() => {
+              setBatchOpen(true);
+              setBatchDelivery("");
+              setBatchSupplierId(NO_SUPPLIER);
+              setBatchSupplier("");
+              setBatchPostExpense(true);
+              setBatchLines([newBatchLine()]);
+            }}
+          >
+            <PackagePlus className="mr-2 h-4 w-4" />
+            New stock batch
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -891,6 +1045,229 @@ function InventoryPage() {
             </Button>
             <Button onClick={submitRestock} disabled={saving}>
               {saving ? "Saving…" : "Add stock"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* New stock batch — several different items from one shipment, one delivery fee */}
+      <Dialog open={batchOpen} onOpenChange={(open) => !open && setBatchOpen(false)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>New stock batch</DialogTitle>
+            <DialogDescription>
+              One supplier shipment can hold different new items — add every item below and the
+              delivery fee only once.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="batch-delivery">Delivery fee for this shipment (optional)</Label>
+              <Input
+                id="batch-delivery"
+                type="number"
+                step="0.01"
+                min="0"
+                value={batchDelivery}
+                onChange={(event) => setBatchDelivery(event.target.value)}
+                placeholder="0.00"
+              />
+              {(() => {
+                const totalQty = batchLines.reduce(
+                  (sum, line) => sum + (Number(line.quantity) || 0),
+                  0,
+                );
+                const fee = Number(batchDelivery) || 0;
+                if (fee <= 0 || totalQty <= 0) return null;
+                const landed =
+                  batchLines.reduce(
+                    (sum, line) => sum + (Number(line.cost) || 0) * (Number(line.quantity) || 0),
+                    0,
+                  ) + fee;
+                return (
+                  <p className="text-xs text-muted-foreground">
+                    {formatPrice(fee)} ÷ {totalQty} unit(s) = {formatPrice(round2(fee / totalQty))}{" "}
+                    delivery per unit → landed cost {formatPrice(round2(landed))} for {totalQty}{" "}
+                    unit(s)
+                  </p>
+                );
+              })()}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="batch-supplier">Supplier (optional)</Label>
+              {suppliers.length ? (
+                <Select value={batchSupplierId} onValueChange={setBatchSupplierId}>
+                  <SelectTrigger id="batch-supplier">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_SUPPLIER}>No supplier</SelectItem>
+                    {suppliers.map((supplier) => (
+                      <SelectItem key={supplier.id} value={supplier.id}>
+                        {supplier.name}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={OTHER_SUPPLIER}>Other (type a name)</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : null}
+              {batchSupplierId === OTHER_SUPPLIER ? (
+                <Input
+                  id={suppliers.length ? undefined : "batch-supplier"}
+                  value={batchSupplier}
+                  onChange={(event) => setBatchSupplier(event.target.value)}
+                  placeholder="1688, Loda, Blue store…"
+                />
+              ) : null}
+            </div>
+
+            <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
+              <Switch checked={batchPostExpense} onCheckedChange={setBatchPostExpense} />
+              <span>
+                Record as an expense in Money
+                <span className="block text-xs text-muted-foreground">
+                  Goods + delivery for this batch will be added to the cash book as Inventory.
+                </span>
+              </span>
+            </label>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium">Items in this shipment</p>
+                <Button type="button" variant="outline" size="sm" onClick={addBatchLine}>
+                  <Plus className="mr-2 h-4 w-4" /> Add item
+                </Button>
+              </div>
+              {batchLines.map((line, index) => (
+                <div key={line.key} className="grid gap-2 rounded-md border p-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium text-muted-foreground">Item {index + 1}</p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeBatchLine(line.key)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label className="text-xs">Stock item</Label>
+                      <Select
+                        value={line.stockItemId}
+                        onValueChange={(value) => updateBatchLine(line.key, { stockItemId: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="New item…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NEW_STOCK_ITEM}>New item (not in catalog)</SelectItem>
+                          {items
+                            .filter((item) => !item.archived)
+                            .map((item) => (
+                              <SelectItem key={item.id} value={item.id}>
+                                {item.name} · {item.size} · {item.color}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label className="text-xs">Quantity received</Label>
+                      <Input
+                        type="number"
+                        min="1"
+                        value={line.quantity}
+                        onChange={(event) =>
+                          updateBatchLine(line.key, { quantity: event.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                  {line.stockItemId === NEW_STOCK_ITEM ? (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="grid gap-2">
+                        <Label className="text-xs">Item name</Label>
+                        <Input
+                          value={line.name}
+                          onChange={(event) =>
+                            updateBatchLine(line.key, { name: event.target.value })
+                          }
+                          placeholder="Hair Spray"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label className="text-xs">Category</Label>
+                        <Input
+                          value={line.category}
+                          onChange={(event) =>
+                            updateBatchLine(line.key, { category: event.target.value })
+                          }
+                          placeholder="Skincare"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label className="text-xs">Size</Label>
+                        <Input
+                          value={line.size}
+                          onChange={(event) =>
+                            updateBatchLine(line.key, { size: event.target.value })
+                          }
+                          placeholder="M / 30"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label className="text-xs">Color</Label>
+                        <Input
+                          value={line.color}
+                          onChange={(event) =>
+                            updateBatchLine(line.key, { color: event.target.value })
+                          }
+                          placeholder="Black / White"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label className="text-xs">Price</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={line.price}
+                          onChange={(event) =>
+                            updateBatchLine(line.key, { price: event.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label className="text-xs">Cost per unit</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={line.cost}
+                        onChange={(event) =>
+                          updateBatchLine(line.key, { cost: event.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBatchOpen(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={submitBatchRestock} disabled={saving}>
+              {saving ? "Saving…" : "Add stock batch"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -117,7 +117,7 @@ function changeDue(sale: Sale, extras: ReceiptExtras): number {
 
 /** Printable width of a 58 mm thermal printer at 203 dpi. */
 export const RECEIPT_WIDTH_PX = 384;
-const PAD = 6;
+const PAD = 3;
 const RIGHT = RECEIPT_WIDTH_PX - PAD;
 const CONTENT = RECEIPT_WIDTH_PX - PAD * 2;
 
@@ -125,13 +125,13 @@ const MONO = 'Menlo, "Courier New", ui-monospace, monospace';
 const SERIF = 'Georgia, "Times New Roman", serif';
 /** Thermal heads print thin strokes faintly, so all text is bold and pure black. */
 const FONT = {
-  body: `bold 26px ${MONO}`,
-  small: `bold 22px ${MONO}`,
-  head: `bold 23px ${MONO}`,
-  brand: `bold 54px ${SERIF}`,
-  monogram: `bold 33px ${SERIF}`,
-  totalLabel: `bold 42px ${SERIF}`,
-  totalValue: `bold 40px ${MONO}`,
+  body: `bold 30px ${MONO}`,
+  small: `bold 26px ${MONO}`,
+  head: `bold 28px ${MONO}`,
+  brand: `bold 60px ${SERIF}`,
+  monogram: `bold 38px ${SERIF}`,
+  totalLabel: `bold 48px ${SERIF}`,
+  totalValue: `bold 46px ${MONO}`,
 };
 
 /** Code 39 patterns: 9 elements (bar, space, bar...), 1 = wide. */
@@ -195,7 +195,7 @@ function layoutReceipt(
   extras: ReceiptExtras,
   draw: boolean,
 ): number {
-  let y = 18;
+  let y = 14;
   ctx.fillStyle = "#000";
   ctx.textBaseline = "alphabetic";
 
@@ -208,7 +208,7 @@ function layoutReceipt(
     y += lineHeight;
     text(value, RECEIPT_WIDTH_PX / 2, "center", font);
   };
-  const row = (left: string, right: string, font = FONT.body, lineHeight = 30) => {
+  const row = (left: string, right: string, font = FONT.body, lineHeight = 34) => {
     y += lineHeight;
     text(left, PAD, "left", font);
     text(right, RIGHT, "right", font);
@@ -222,7 +222,7 @@ function layoutReceipt(
   };
 
   // Monogram + brand
-  const r = 34;
+  const r = 38;
   if (draw) {
     ctx.beginPath();
     ctx.arc(RECEIPT_WIDTH_PX / 2, y + r, r, 0, Math.PI * 2);
@@ -236,46 +236,46 @@ function layoutReceipt(
     ctx.textBaseline = "alphabetic";
   }
   y += r * 2;
-  center("BillieGrace", FONT.brand, 58);
-  center("C L O S E T", FONT.head, 29);
-  center("SALES RECEIPT", FONT.small, 27);
+  center("BillieGrace", FONT.brand, 64);
+  center("C L O S E T", FONT.head, 32);
+  center("SALES RECEIPT", FONT.small, 30);
 
   if (sale.status === "cancelled") {
     y += 14;
-    if (draw) ctx.fillRect(PAD, y, CONTENT, 34);
-    y += 28;
+    if (draw) ctx.fillRect(PAD, y, CONTENT, 40);
+    y += 30;
     ctx.fillStyle = "#fff";
     text("CANCELLED · REFUNDED", RECEIPT_WIDTH_PX / 2, "center", FONT.body);
     ctx.fillStyle = "#000";
-    y += 10;
+    y += 12;
   }
 
   // Receipt details
-  y += 12;
+  y += 10;
   const time = receiptTime(sale);
   row(
     `NO: ${sale.code}`,
     receiptDate(sale).toLocaleDateString("en-GB").toUpperCase(),
     FONT.small,
-    24,
+    28,
   );
-  row(sale.channel.toUpperCase(), time.toUpperCase(), FONT.small, 25);
+  row(sale.channel.toUpperCase(), time.toUpperCase(), FONT.small, 28);
   if (sale.customerName) {
     ctx.font = FONT.small;
     for (const line of wrap(ctx, `CUSTOMER: ${sale.customerName}`, CONTENT))
-      row(line, "", FONT.small, 25);
+      row(line, "", FONT.small, 28);
   }
   if (sale.deliveryMethod && sale.deliveryMethod !== "Pickup") {
     ctx.font = FONT.small;
     const delivery = [sale.deliveryMethod, sale.city].filter(Boolean).join(", ");
-    for (const line of wrap(ctx, `DELIVERY: ${delivery}`, CONTENT)) row(line, "", FONT.small, 25);
+    for (const line of wrap(ctx, `DELIVERY: ${delivery}`, CONTENT)) row(line, "", FONT.small, 28);
   }
 
   // Item table
   dashed();
   const qtyX = PAD;
-  const itemX = PAD + 46;
-  y += 25;
+  const itemX = PAD + 52;
+  y += 30;
   text("QTY", qtyX, "left", FONT.head);
   text("ITEM", itemX, "left", FONT.head);
   text("AMOUNT", RIGHT, "right", FONT.head);
@@ -285,13 +285,13 @@ function layoutReceipt(
     const amount = money(item.qty * item.unitPrice);
     ctx.font = FONT.body;
     const amountWidth = ctx.measureText(amount).width;
-    const nameLines = wrap(ctx, item.name.toUpperCase(), RIGHT - itemX - amountWidth - 10);
-    y += 34;
+    const nameLines = wrap(ctx, item.name.toUpperCase(), RIGHT - itemX - amountWidth - 8);
+    y += 38;
     text(String(item.qty), qtyX, "left", FONT.body);
     text(nameLines[0], itemX, "left", FONT.body);
     text(amount, RIGHT, "right", FONT.body);
     for (const line of nameLines.slice(1)) {
-      y += 28;
+      y += 32;
       text(line, itemX, "left", FONT.body);
     }
     const details = [
@@ -305,7 +305,7 @@ function layoutReceipt(
     if (details) {
       ctx.font = FONT.small;
       for (const line of wrap(ctx, details.toUpperCase(), RIGHT - itemX)) {
-        y += 25;
+        y += 28;
         text(line, itemX, "left", FONT.small);
       }
     }
@@ -314,40 +314,40 @@ function layoutReceipt(
 
   // Totals
   if (sale.discount > 0 || sale.deliveryFee > 0) {
-    row("SUBTOTAL", money(sale.subtotal), FONT.small, 27);
-    if (sale.discount > 0) row("DISCOUNT", `-${money(sale.discount)}`, FONT.small, 27);
-    if (sale.deliveryFee > 0) row("DELIVERY", money(sale.deliveryFee), FONT.small, 27);
+    row("SUBTOTAL", money(sale.subtotal), FONT.small, 30);
+    if (sale.discount > 0) row("DISCOUNT", `-${money(sale.discount)}`, FONT.small, 30);
+    if (sale.deliveryFee > 0) row("DELIVERY", money(sale.deliveryFee), FONT.small, 30);
     y += 6;
   }
-  y += 46;
+  y += 52;
   text("Total", PAD, "left", FONT.totalLabel);
   text(money(sale.total), RIGHT, "right", FONT.totalValue);
   const totalKhr = riel(sale.total);
-  if (totalKhr) row("", totalKhr, FONT.body, 30);
+  if (totalKhr) row("", totalKhr, FONT.body, 34);
 
   y += 6;
   const change = changeDue(sale, extras);
   const balance = Math.max(sale.total - sale.paid, 0);
-  row(`PAID (${sale.paymentMethod.toUpperCase()})`, money(sale.paid), FONT.small, 27);
+  row(`PAID (${sale.paymentMethod.toUpperCase()})`, money(sale.paid), FONT.small, 30);
   if (change > 0) {
-    row("CASH", money(extras.cashGiven ?? 0), FONT.small, 27);
-    row("CHANGE", money(change), FONT.body, 30);
+    row("CASH", money(extras.cashGiven ?? 0), FONT.small, 30);
+    row("CHANGE", money(change), FONT.body, 34);
     const changeKhr = riel(change);
-    if (changeKhr) row("", changeKhr, FONT.small, 25);
+    if (changeKhr) row("", changeKhr, FONT.small, 28);
   }
   if (balance > 0) {
-    row("BALANCE DUE", money(balance), FONT.body, 32);
+    row("BALANCE DUE", money(balance), FONT.body, 36);
     const balanceKhr = riel(balance);
-    if (balanceKhr) row("", balanceKhr, FONT.small, 25);
+    if (balanceKhr) row("", balanceKhr, FONT.small, 28);
   }
   const rate = currentShopSettings().khrRate;
-  if (rate > 0) row("RATE", `$1 = ៛${rate.toLocaleString("en-US")}`, FONT.small, 27);
+  if (rate > 0) row("RATE", `$1 = ៛${rate.toLocaleString("en-US")}`, FONT.small, 30);
   dashed(16, 6);
 
   // Footer
   ctx.font = FONT.body;
-  for (const line of wrap(ctx, RECEIPT_FOOTER.toUpperCase(), CONTENT - 10)) {
-    center(line, FONT.body, 30);
+  for (const line of wrap(ctx, RECEIPT_FOOTER.toUpperCase(), CONTENT - 6)) {
+    center(line, FONT.body, 34);
   }
 
   // Barcode of the receipt number
@@ -356,8 +356,8 @@ function layoutReceipt(
     const total = modules.reduce((sum, w) => sum + w, 0);
     const unit = Math.floor(CONTENT / total);
     if (unit >= 1) {
-      y += 25;
-      const barHeight = 64;
+      y += 28;
+      const barHeight = 70;
       let x = Math.round((RECEIPT_WIDTH_PX - total * unit) / 2);
       if (draw) {
         modules.forEach((w, index) => {
@@ -366,11 +366,11 @@ function layoutReceipt(
         });
       }
       y += barHeight;
-      center(sale.code, FONT.small, 25);
+      center(sale.code, FONT.small, 28);
     }
   }
 
-  return y + 36;
+  return y + 32;
 }
 
 /** Draw the sale receipt on a 384 px wide canvas (black on white). */
