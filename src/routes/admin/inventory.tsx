@@ -60,10 +60,17 @@ import {
 } from "@/lib/pos/store";
 import type { LabelRequest } from "@/lib/pos/labels";
 import {
-  allocateDelivery,
-  type DeliveryAllocation,
-  type ReceiptLineInput,
-} from "@/lib/pos/stockReceipt";
+  NEW_PRODUCT,
+  buildReceiptLines,
+  groupStockItems,
+  newProduct,
+  newVariant,
+  previewLines,
+  productFromGroup,
+  type FormProduct,
+  type FormVariant,
+} from "@/lib/pos/receiptForm";
+import { allocateDelivery, type DeliveryAllocation } from "@/lib/pos/stockReceipt";
 import { listSuppliers, type Supplier } from "@/lib/pos/suppliers";
 import { isLowStock, round2, stockLeft, type StockItem } from "@/lib/pos/types";
 
@@ -94,33 +101,6 @@ type WriteOffReason = "damaged" | "lost" | "recount";
 /** Restock supplier picker: a supplier id, "" (none) or OTHER_SUPPLIER (type a name). */
 const OTHER_SUPPLIER = "__other";
 const NO_SUPPLIER = "__none";
-const NEW_STOCK_ITEM = "__new__";
-
-/** One line of a New Stock batch — an existing stock row to restock or a fresh item. */
-interface BatchLine {
-  key: string;
-  /** "__new__" = create a fresh stock item instead of restocking an existing row. */
-  stockItemId: string;
-  quantity: string;
-  cost: string;
-  name: string;
-  category: string;
-  size: string;
-  color: string;
-  price: string;
-}
-
-const newBatchLine = (): BatchLine => ({
-  key: `batch-line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  stockItemId: NEW_STOCK_ITEM,
-  quantity: "1",
-  cost: "",
-  name: "",
-  category: "Other",
-  size: "",
-  color: "",
-  price: "0",
-});
 
 const WRITE_OFF_LABEL: Record<WriteOffReason, string> = {
   damaged: "Damaged",
@@ -159,7 +139,8 @@ function InventoryPage() {
   const [batchSupplierId, setBatchSupplierId] = useState(NO_SUPPLIER);
   const [batchSupplier, setBatchSupplier] = useState("");
   const [batchPostExpense, setBatchPostExpense] = useState(true);
-  const [batchLines, setBatchLines] = useState<BatchLine[]>([newBatchLine()]);
+  const [batchProducts, setBatchProducts] = useState<FormProduct[]>([newProduct()]);
+  const stockGroups = useMemo(() => groupStockItems(items), [items]);
 
   // Price labels: which items and how many of each.
   const [labelRequests, setLabelRequests] = useState<LabelRequest[]>([]);
@@ -362,51 +343,68 @@ function InventoryPage() {
     }
   };
 
-  const updateBatchLine = (key: string, patch: Partial<BatchLine>) => {
-    setBatchLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+  const updateBatchProduct = (key: string, patch: Partial<FormProduct>) => {
+    setBatchProducts((prev) => prev.map((p) => (p.key === key ? { ...p, ...patch } : p)));
   };
 
-  const addBatchLine = () => {
-    setBatchLines((prev) => [...prev, newBatchLine()]);
+  const pickBatchProduct = (key: string, value: string) => {
+    setBatchProducts((prev) =>
+      prev.map((p) => {
+        if (p.key !== key) return p;
+        const group = stockGroups.find((candidate) => candidate.key === value);
+        return group ? productFromGroup(group, key) : { ...newProduct(), key };
+      }),
+    );
   };
 
-  const removeBatchLine = (key: string) => {
-    setBatchLines((prev) => prev.filter((line) => line.key !== key));
+  const updateBatchVariant = (
+    productKey: string,
+    variantKey: string,
+    patch: Partial<FormVariant>,
+  ) => {
+    setBatchProducts((prev) =>
+      prev.map((p) =>
+        p.key === productKey
+          ? {
+              ...p,
+              variants: p.variants.map((v) => (v.key === variantKey ? { ...v, ...patch } : v)),
+            }
+          : p,
+      ),
+    );
   };
+
+  const addBatchVariant = (productKey: string) => {
+    setBatchProducts((prev) =>
+      prev.map((p) =>
+        p.key === productKey ? { ...p, variants: [...p.variants, newVariant()] } : p,
+      ),
+    );
+  };
+
+  const removeBatchVariant = (productKey: string, variantKey: string) => {
+    setBatchProducts((prev) =>
+      prev.map((p) =>
+        p.key === productKey
+          ? { ...p, variants: p.variants.filter((v) => v.key !== variantKey) }
+          : p,
+      ),
+    );
+  };
+
+  const addBatchProduct = () => setBatchProducts((prev) => [...prev, newProduct()]);
+
+  const removeBatchProduct = (key: string) =>
+    setBatchProducts((prev) => (prev.length > 1 ? prev.filter((p) => p.key !== key) : prev));
 
   const submitBatchRestock = async () => {
     const deliveryFee = batchDelivery.trim() === "" ? 0 : Number(batchDelivery);
     if (!Number.isFinite(deliveryFee) || deliveryFee < 0) {
       return toast.error("Enter a valid delivery fee");
     }
-
-    // An untouched new-item row is ignored; every other row must be complete.
-    const lines: ReceiptLineInput[] = [];
-    for (const [index, line] of batchLines.entries()) {
-      const isNew = line.stockItemId === NEW_STOCK_ITEM;
-      if (isNew && !line.name.trim() && line.cost.trim() === "") continue;
-      const label = `Item ${index + 1}`;
-      const quantity = Number(line.quantity);
-      const unitCost = Number(line.cost);
-      if (!Number.isInteger(quantity) || quantity <= 0) {
-        return toast.error(`${label}: enter a whole quantity above zero`);
-      }
-      if (line.cost.trim() === "" || !Number.isFinite(unitCost) || unitCost < 0) {
-        return toast.error(`${label}: enter the cost per unit`);
-      }
-      if (isNew && !line.name.trim()) return toast.error(`${label}: enter the item name`);
-      lines.push({
-        stockItemId: isNew ? null : line.stockItemId,
-        quantity,
-        unitCost,
-        name: line.name.trim(),
-        category: line.category.trim() || "Other",
-        size: line.size.trim(),
-        color: line.color.trim(),
-        price: Math.max(Number(line.price) || 0, 0),
-      });
-    }
-    if (lines.length === 0) return toast.error("Add the items in this shipment first");
+    const { lines, error } = buildReceiptLines(batchProducts, stockGroups);
+    if (error) return toast.error(error);
+    if (lines.length === 0) return toast.error("Type the quantity received for at least one item");
 
     setSaving(true);
     try {
@@ -424,7 +422,7 @@ function InventoryPage() {
         postExpense: batchPostExpense,
       });
       toast.success(
-        `${receipt.code}: added ${receipt.unitsCount} unit(s) across ${receipt.itemsCount} item(s)` +
+        `${receipt.code}: added ${receipt.unitsCount} unit(s) across ${receipt.itemsCount} variant(s)` +
           (receipt.expensePosted
             ? ` · expense ${formatPrice(round2(receipt.goodsTotal + receipt.deliveryFee))}`
             : ""),
@@ -435,7 +433,7 @@ function InventoryPage() {
       setBatchSupplierId(NO_SUPPLIER);
       setBatchSupplier("");
       setBatchPostExpense(true);
-      setBatchLines([newBatchLine()]);
+      setBatchProducts([newProduct()]);
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not record the shipment");
@@ -480,20 +478,21 @@ function InventoryPage() {
 
   // Live preview of how the delivery fee is shared across the shipment.
   const batchFee = Math.max(Number(batchDelivery) || 0, 0);
-  const batchPreview = allocateDelivery(
-    batchLines.map((line) => ({
-      quantity: Math.max(Math.floor(Number(line.quantity)) || 0, 0),
-      unitCost: Math.max(Number(line.cost) || 0, 0),
-    })),
-    batchFee,
-    batchAllocation,
-  );
-  const batchGoods = batchLines.reduce(
-    (sum, line) =>
-      sum +
-      Math.max(Math.floor(Number(line.quantity)) || 0, 0) * Math.max(Number(line.cost) || 0, 0),
-    0,
-  );
+  const batchRows = previewLines(batchProducts);
+  const batchShares = allocateDelivery(batchRows, batchFee, batchAllocation).shares;
+  const batchGoods = batchRows.reduce((sum, row) => sum + row.quantity * row.unitCost, 0);
+  const batchByProduct = batchProducts.map((_, productIdx) => {
+    let units = 0;
+    let goods = 0;
+    let delivery = 0;
+    batchRows.forEach((row, rowIdx) => {
+      if (row.productIndex !== productIdx) return;
+      units += row.quantity;
+      goods += row.quantity * row.unitCost;
+      delivery += batchShares[rowIdx]?.share ?? 0;
+    });
+    return { units, goods, delivery };
+  });
 
   return (
     <AdminShell
@@ -510,7 +509,7 @@ function InventoryPage() {
               setBatchSupplierId(NO_SUPPLIER);
               setBatchSupplier("");
               setBatchPostExpense(true);
-              setBatchLines([newBatchLine()]);
+              setBatchProducts([newProduct()]);
             }}
           >
             <PackagePlus className="mr-2 h-4 w-4" />
@@ -1144,135 +1143,190 @@ function InventoryPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium">Items in this shipment</p>
-                <Button type="button" variant="outline" size="sm" onClick={addBatchLine}>
-                  <Plus className="mr-2 h-4 w-4" /> Add item
+                <Button type="button" variant="outline" size="sm" onClick={addBatchProduct}>
+                  <Plus className="mr-2 h-4 w-4" /> Add another item
                 </Button>
               </div>
-              {batchLines.map((line, index) => (
-                <div key={line.key} className="grid gap-2 rounded-md border p-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-medium text-muted-foreground">Item {index + 1}</p>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeBatchLine(line.key)}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                      <Label className="text-xs">Stock item</Label>
-                      <Select
-                        value={line.stockItemId}
-                        onValueChange={(value) => updateBatchLine(line.key, { stockItemId: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="New item…" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={NEW_STOCK_ITEM}>New item (not in catalog)</SelectItem>
-                          {items
-                            .filter((item) => !item.archived)
-                            .map((item) => (
-                              <SelectItem key={item.id} value={item.id}>
-                                {item.name} · {item.size} · {item.color}
-                              </SelectItem>
-                            ))}
-                        </SelectContent>
-                      </Select>
+              {batchProducts.map((product, index) => {
+                const isNewItem = product.groupKey === null;
+                const hasNewVariant = product.variants.some((v) => v.stockItemId === null);
+                const summary = batchByProduct[index];
+                return (
+                  <div key={product.key} className="grid gap-3 rounded-md border p-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-medium text-muted-foreground">Item {index + 1}</p>
+                      {batchProducts.length > 1 ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeBatchProduct(product.key)}
+                        >
+                          Remove
+                        </Button>
+                      ) : null}
                     </div>
-                    <div className="grid gap-2">
-                      <Label className="text-xs">Quantity received</Label>
-                      <Input
-                        type="number"
-                        min="1"
-                        value={line.quantity}
-                        onChange={(event) =>
-                          updateBatchLine(line.key, { quantity: event.target.value })
-                        }
-                      />
-                    </div>
-                  </div>
-                  {line.stockItemId === NEW_STOCK_ITEM ? (
+
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="grid gap-2">
-                        <Label className="text-xs">Item name</Label>
-                        <Input
-                          value={line.name}
-                          onChange={(event) =>
-                            updateBatchLine(line.key, { name: event.target.value })
-                          }
-                          placeholder="Hair Spray"
-                        />
+                        <Label className="text-xs">Item</Label>
+                        <Select
+                          value={product.groupKey ?? NEW_PRODUCT}
+                          onValueChange={(value) => pickBatchProduct(product.key, value)}
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NEW_PRODUCT}>New item (type a name)</SelectItem>
+                            {stockGroups.map((group) => (
+                              <SelectItem key={group.key} value={group.key}>
+                                {group.name} · {group.category} ({group.items.length})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
+                      {isNewItem ? (
+                        <div className="grid gap-2">
+                          <Label className="text-xs">Item name</Label>
+                          <Input
+                            value={product.name}
+                            onChange={(event) =>
+                              updateBatchProduct(product.key, { name: event.target.value })
+                            }
+                            placeholder="Backless top"
+                          />
+                        </div>
+                      ) : null}
+                      {isNewItem ? (
+                        <div className="grid gap-2">
+                          <Label className="text-xs">Category</Label>
+                          <Input
+                            value={product.category}
+                            onChange={(event) =>
+                              updateBatchProduct(product.key, { category: event.target.value })
+                            }
+                            placeholder="Tops"
+                          />
+                        </div>
+                      ) : null}
                       <div className="grid gap-2">
-                        <Label className="text-xs">Category</Label>
-                        <Input
-                          value={line.category}
-                          onChange={(event) =>
-                            updateBatchLine(line.key, { category: event.target.value })
-                          }
-                          placeholder="Skincare"
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label className="text-xs">Size</Label>
-                        <Input
-                          value={line.size}
-                          onChange={(event) =>
-                            updateBatchLine(line.key, { size: event.target.value })
-                          }
-                          placeholder="M / 30"
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label className="text-xs">Color</Label>
-                        <Input
-                          value={line.color}
-                          onChange={(event) =>
-                            updateBatchLine(line.key, { color: event.target.value })
-                          }
-                          placeholder="Black / White"
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label className="text-xs">Price</Label>
+                        <Label className="text-xs">Cost per unit (same for every variant)</Label>
                         <Input
                           type="number"
-                          min="0"
                           step="0.01"
-                          value={line.price}
+                          min="0"
+                          value={product.cost}
                           onChange={(event) =>
-                            updateBatchLine(line.key, { price: event.target.value })
+                            updateBatchProduct(product.key, { cost: event.target.value })
                           }
                         />
                       </div>
+                      {isNewItem || hasNewVariant ? (
+                        <div className="grid gap-2">
+                          <Label className="text-xs">Selling price (new variants)</Label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={product.price}
+                            onChange={(event) =>
+                              updateBatchProduct(product.key, { price: event.target.value })
+                            }
+                          />
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
-                  <div className="grid gap-2 sm:grid-cols-2">
+
                     <div className="grid gap-2">
-                      <Label className="text-xs">Cost per unit</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={line.cost}
-                        onChange={(event) =>
-                          updateBatchLine(line.key, { cost: event.target.value })
-                        }
-                      />
+                      <Label className="text-xs">Quantity received per colour / size</Label>
+                      {product.variants.map((variant) => (
+                        <div key={variant.key} className="flex items-center gap-2">
+                          {variant.stockItemId ? (
+                            <p className="min-w-0 flex-1 truncate text-sm">
+                              {[variant.size, variant.color].filter(Boolean).join(" · ") ||
+                                "no size / colour"}
+                              <span className="ml-2 text-xs text-muted-foreground">
+                                {variant.left} left
+                              </span>
+                            </p>
+                          ) : (
+                            <>
+                              <Input
+                                className="min-w-0 flex-1"
+                                aria-label="Size"
+                                placeholder="Size (Free Size)"
+                                value={variant.size}
+                                onChange={(event) =>
+                                  updateBatchVariant(product.key, variant.key, {
+                                    size: event.target.value,
+                                  })
+                                }
+                              />
+                              <Input
+                                className="min-w-0 flex-1"
+                                aria-label="Color"
+                                placeholder="Color (White)"
+                                value={variant.color}
+                                onChange={(event) =>
+                                  updateBatchVariant(product.key, variant.key, {
+                                    color: event.target.value,
+                                  })
+                                }
+                              />
+                            </>
+                          )}
+                          <Input
+                            className="w-20 shrink-0"
+                            type="number"
+                            min="0"
+                            step="1"
+                            aria-label="Quantity received"
+                            placeholder="Qty"
+                            value={variant.quantity}
+                            onChange={(event) =>
+                              updateBatchVariant(product.key, variant.key, {
+                                quantity: event.target.value,
+                              })
+                            }
+                          />
+                          {variant.stockItemId === null && product.variants.length > 1 ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => removeBatchVariant(product.key, variant.key)}
+                            >
+                              ✕
+                            </Button>
+                          ) : null}
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-fit"
+                        onClick={() => addBatchVariant(product.key)}
+                      >
+                        <Plus className="mr-2 h-4 w-4" /> Add color / size
+                      </Button>
                     </div>
-                    {batchFee > 0 && (batchPreview.shares[index]?.share ?? 0) > 0 ? (
-                      <p className="self-end pb-2 text-xs text-muted-foreground">
-                        + {formatPrice(batchPreview.shares[index].share)} delivery → costs{" "}
-                        {formatPrice(round2(batchPreview.shares[index].landedUnitCost))} each
+
+                    {summary.units > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        {summary.units} unit(s) · goods {formatPrice(round2(summary.goods))}
+                        {batchFee > 0
+                          ? ` + delivery ${formatPrice(round2(summary.delivery))} → ${formatPrice(
+                              round2((summary.goods + summary.delivery) / summary.units),
+                            )} each`
+                          : ""}
                       </p>
                     ) : null}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
