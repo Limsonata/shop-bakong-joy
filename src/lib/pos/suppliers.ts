@@ -115,11 +115,13 @@ export async function supplierStats(): Promise<Map<string, SupplierStats>> {
     supplier_id: string;
     delta: number;
     unit_cost: number | string | null;
+    /** Share of a shipment's delivery fee (whole line). Missing before the receipts migration. */
+    delivery_share?: number | string | null;
     created_at: string;
   }>("Could not load restocks", (from, to) =>
     cloud()
       .from("stock_movements")
-      .select("supplier_id, delta, unit_cost, created_at")
+      .select("*")
       .eq("reason", "restock")
       .not("supplier_id", "is", null)
       .order("created_at", { ascending: false })
@@ -135,7 +137,9 @@ export async function supplierStats(): Promise<Map<string, SupplierStats>> {
     };
     entry.restocks += 1;
     entry.units += row.delta;
-    entry.spent = round2(entry.spent + row.delta * Number(row.unit_cost ?? 0));
+    entry.spent = round2(
+      entry.spent + row.delta * Number(row.unit_cost ?? 0) + Number(row.delivery_share ?? 0),
+    );
     if (!entry.lastRestock || row.created_at > entry.lastRestock)
       entry.lastRestock = row.created_at;
     stats.set(row.supplier_id, entry);

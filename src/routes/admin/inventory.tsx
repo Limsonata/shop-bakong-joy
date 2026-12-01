@@ -51,24 +51,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatPrice } from "@/lib/format";
 import {
   adjustStock,
-  addFinanceEntry,
-  createStockItem,
   downloadFile,
   listStockItems,
+  recordStockReceipt,
   restockItem,
   toCsv,
   updateStockItem,
 } from "@/lib/pos/store";
 import type { LabelRequest } from "@/lib/pos/labels";
-import { listSuppliers, type Supplier } from "@/lib/pos/suppliers";
 import {
-  DEFAULT_LOW_STOCK_AT,
-  isLowStock,
-  localDate,
-  round2,
-  stockLeft,
-  type StockItem,
-} from "@/lib/pos/types";
+  allocateDelivery,
+  type DeliveryAllocation,
+  type ReceiptLineInput,
+} from "@/lib/pos/stockReceipt";
+import { listSuppliers, type Supplier } from "@/lib/pos/suppliers";
+import { isLowStock, round2, stockLeft, type StockItem } from "@/lib/pos/types";
 
 export const Route = createFileRoute("/admin/inventory")({
   head: () => ({ meta: [{ title: "Stock - Admin" }] }),
@@ -158,6 +155,7 @@ function InventoryPage() {
   // with a single delivery fee for the whole box.
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchDelivery, setBatchDelivery] = useState("");
+  const [batchAllocation, setBatchAllocation] = useState<DeliveryAllocation>("value");
   const [batchSupplierId, setBatchSupplierId] = useState(NO_SUPPLIER);
   const [batchSupplier, setBatchSupplier] = useState("");
   const [batchPostExpense, setBatchPostExpense] = useState(true);
@@ -377,82 +375,70 @@ function InventoryPage() {
   };
 
   const submitBatchRestock = async () => {
-    const lines = batchLines
-      .map((line) => ({
-        key: line.key,
-        stockItemId: line.stockItemId,
-        quantity: Math.max(Number(line.quantity) || 0, 0),
-        cost: Number(line.cost) || 0,
+    const deliveryFee = batchDelivery.trim() === "" ? 0 : Number(batchDelivery);
+    if (!Number.isFinite(deliveryFee) || deliveryFee < 0) {
+      return toast.error("Enter a valid delivery fee");
+    }
+
+    // An untouched new-item row is ignored; every other row must be complete.
+    const lines: ReceiptLineInput[] = [];
+    for (const [index, line] of batchLines.entries()) {
+      const isNew = line.stockItemId === NEW_STOCK_ITEM;
+      if (isNew && !line.name.trim() && line.cost.trim() === "") continue;
+      const label = `Item ${index + 1}`;
+      const quantity = Number(line.quantity);
+      const unitCost = Number(line.cost);
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        return toast.error(`${label}: enter a whole quantity above zero`);
+      }
+      if (line.cost.trim() === "" || !Number.isFinite(unitCost) || unitCost < 0) {
+        return toast.error(`${label}: enter the cost per unit`);
+      }
+      if (isNew && !line.name.trim()) return toast.error(`${label}: enter the item name`);
+      lines.push({
+        stockItemId: isNew ? null : line.stockItemId,
+        quantity,
+        unitCost,
         name: line.name.trim(),
         category: line.category.trim() || "Other",
         size: line.size.trim(),
         color: line.color.trim(),
         price: Math.max(Number(line.price) || 0, 0),
-      }))
-      .filter((line) => line.quantity > 0 && (line.stockItemId !== NEW_STOCK_ITEM || line.name));
-    const totalQty = lines.reduce((sum, line) => sum + line.quantity, 0);
-    const deliveryFee = batchDelivery.trim() === "" ? 0 : Number(batchDelivery);
+      });
+    }
     if (lines.length === 0) return toast.error("Add the items in this shipment first");
-    if (!Number.isFinite(deliveryFee) || deliveryFee < 0)
-      return toast.error("Enter a valid delivery fee");
-    if (totalQty <= 0) return toast.error("Quantities must be bigger than zero");
 
     setSaving(true);
     try {
-      // One delivery fee per shipment — spread it across every unit received.
-      for (const line of lines) {
-        const unitCost =
-          line.cost + (deliveryFee > 0 ? (deliveryFee * line.quantity) / totalQty : 0);
-        if (line.stockItemId !== NEW_STOCK_ITEM) {
-          await restockItem({
-            stockItemId: line.stockItemId,
-            quantity: line.quantity,
-            unitCost,
-            supplier:
-              batchSupplierId === OTHER_SUPPLIER ? batchSupplier.trim() || undefined : undefined,
-            supplierId:
-              batchSupplierId !== OTHER_SUPPLIER && batchSupplierId !== NO_SUPPLIER
-                ? batchSupplierId
-                : null,
-            postExpense: batchPostExpense,
-          });
-          continue;
-        }
-        const created = await createStockItem({
-          sku: "",
-          name: line.name,
-          category: line.category,
-          size: line.size,
-          color: line.color,
-          cost: unitCost,
-          price: line.price,
-          stockIn: line.quantity,
-          lowStockAt: DEFAULT_LOW_STOCK_AT,
-        });
-        const landed = unitCost * line.quantity;
-        if (batchPostExpense && landed > 0) {
-          await addFinanceEntry({
-            entryDate: localDate(),
-            kind: "expense",
-            description: `Restock ${line.quantity} x ${line.name}`,
-            category: "Inventory",
-            amount: round2(landed),
-            method: "cash",
-          });
-        }
-      }
+      // One call saves the whole shipment, or nothing if any line is wrong.
+      const receipt = await recordStockReceipt({
+        lines,
+        deliveryFee,
+        allocation: batchAllocation,
+        supplier:
+          batchSupplierId === OTHER_SUPPLIER ? batchSupplier.trim() || undefined : undefined,
+        supplierId:
+          batchSupplierId !== OTHER_SUPPLIER && batchSupplierId !== NO_SUPPLIER
+            ? batchSupplierId
+            : null,
+        postExpense: batchPostExpense,
+      });
       toast.success(
-        `Added ${totalQty} unit(s) across ${lines.length} item(s) — delivery ${formatPrice(round2(deliveryFee))}`,
+        `${receipt.code}: added ${receipt.unitsCount} unit(s) across ${receipt.itemsCount} item(s)` +
+          (receipt.expensePosted
+            ? ` · expense ${formatPrice(round2(receipt.goodsTotal + receipt.deliveryFee))}`
+            : ""),
       );
       setBatchOpen(false);
       setBatchDelivery("");
+      setBatchAllocation("value");
       setBatchSupplierId(NO_SUPPLIER);
       setBatchSupplier("");
       setBatchPostExpense(true);
       setBatchLines([newBatchLine()]);
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not record the batch restock");
+      toast.error(error instanceof Error ? error.message : "Could not record the shipment");
     } finally {
       setSaving(false);
     }
@@ -492,6 +478,23 @@ function InventoryPage() {
     );
   };
 
+  // Live preview of how the delivery fee is shared across the shipment.
+  const batchFee = Math.max(Number(batchDelivery) || 0, 0);
+  const batchPreview = allocateDelivery(
+    batchLines.map((line) => ({
+      quantity: Math.max(Math.floor(Number(line.quantity)) || 0, 0),
+      unitCost: Math.max(Number(line.cost) || 0, 0),
+    })),
+    batchFee,
+    batchAllocation,
+  );
+  const batchGoods = batchLines.reduce(
+    (sum, line) =>
+      sum +
+      Math.max(Math.floor(Number(line.quantity)) || 0, 0) * Math.max(Number(line.cost) || 0, 0),
+    0,
+  );
+
   return (
     <AdminShell
       title="Stock"
@@ -503,6 +506,7 @@ function InventoryPage() {
             onClick={() => {
               setBatchOpen(true);
               setBatchDelivery("");
+              setBatchAllocation("value");
               setBatchSupplierId(NO_SUPPLIER);
               setBatchSupplier("");
               setBatchPostExpense(true);
@@ -1073,26 +1077,30 @@ function InventoryPage() {
                 onChange={(event) => setBatchDelivery(event.target.value)}
                 placeholder="0.00"
               />
-              {(() => {
-                const totalQty = batchLines.reduce(
-                  (sum, line) => sum + (Number(line.quantity) || 0),
-                  0,
-                );
-                const fee = Number(batchDelivery) || 0;
-                if (fee <= 0 || totalQty <= 0) return null;
-                const landed =
-                  batchLines.reduce(
-                    (sum, line) => sum + (Number(line.cost) || 0) * (Number(line.quantity) || 0),
-                    0,
-                  ) + fee;
-                return (
+              {batchFee > 0 ? (
+                <div className="grid gap-2 pt-1">
+                  <Label htmlFor="batch-allocation" className="text-xs">
+                    Share the delivery fee across items
+                  </Label>
+                  <Select
+                    value={batchAllocation}
+                    onValueChange={(value) => setBatchAllocation(value as DeliveryAllocation)}
+                  >
+                    <SelectTrigger id="batch-allocation">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="value">By value (pricier items carry more)</SelectItem>
+                      <SelectItem value="quantity">By quantity (same per unit)</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <p className="text-xs text-muted-foreground">
-                    {formatPrice(fee)} ÷ {totalQty} unit(s) = {formatPrice(round2(fee / totalQty))}{" "}
-                    delivery per unit → landed cost {formatPrice(round2(landed))} for {totalQty}{" "}
-                    unit(s)
+                    Goods {formatPrice(round2(batchGoods))} + delivery{" "}
+                    {formatPrice(round2(batchFee))} = {formatPrice(round2(batchGoods + batchFee))}{" "}
+                    added to your stock cost.
                   </p>
-                );
-              })()}
+                </div>
+              ) : null}
             </div>
 
             <div className="grid gap-2">
@@ -1128,7 +1136,7 @@ function InventoryPage() {
               <span>
                 Record as an expense in Money
                 <span className="block text-xs text-muted-foreground">
-                  Goods + delivery for this batch will be added to the cash book as Inventory.
+                  Goods + delivery are added to the cash book as one Inventory expense.
                 </span>
               </span>
             </label>
@@ -1256,6 +1264,12 @@ function InventoryPage() {
                         }
                       />
                     </div>
+                    {batchFee > 0 && (batchPreview.shares[index]?.share ?? 0) > 0 ? (
+                      <p className="self-end pb-2 text-xs text-muted-foreground">
+                        + {formatPrice(batchPreview.shares[index].share)} delivery → costs{" "}
+                        {formatPrice(round2(batchPreview.shares[index].landedUnitCost))} each
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               ))}

@@ -18,6 +18,7 @@ import {
   resetToSeed,
   type PosSnapshot,
 } from "./localBackend";
+import { allocateDelivery, type StockReceiptInput, type StockReceiptResult } from "./stockReceipt";
 import {
   DEFAULT_LOW_STOCK_AT,
   balanceOwed,
@@ -408,6 +409,153 @@ export async function restockItem(input: RestockInput): Promise<StockItem> {
       });
     }
     return item;
+  });
+}
+
+interface StockReceiptRow {
+  code: string;
+  items_count: number;
+  units_count: number;
+  goods_total: number | string;
+  delivery_fee: number | string;
+  expense_posted: boolean;
+}
+
+/**
+ * Receive one supplier shipment holding many items, with ONE delivery fee that is
+ * shared across the items and added to their cost. All lines are validated first and
+ * saved together, so a bad line never leaves a half-saved shipment.
+ */
+export async function recordStockReceipt(input: StockReceiptInput): Promise<StockReceiptResult> {
+  const deliveryFee = input.deliveryFee || 0;
+  if (input.lines.length === 0) throw new Error("Add at least one item to the shipment");
+  if (!Number.isFinite(deliveryFee) || deliveryFee < 0) {
+    throw new Error("Delivery fee cannot be negative");
+  }
+  input.lines.forEach((line, index) => {
+    const label = `Item ${index + 1}`;
+    if (!Number.isInteger(line.quantity) || line.quantity <= 0) {
+      throw new Error(`${label}: quantity must be a whole number above zero`);
+    }
+    if (!Number.isFinite(line.unitCost) || line.unitCost < 0) {
+      throw new Error(`${label}: enter the cost per unit (0 or more)`);
+    }
+    if (line.stockItemId === null && !line.name?.trim()) {
+      throw new Error(`${label}: enter a name for the new item`);
+    }
+  });
+
+  if (usingCloud && supabase) {
+    const { data, error } = await supabase.rpc("record_stock_receipt", {
+      p_lines: input.lines.map((line) => ({
+        stock_item_id: line.stockItemId,
+        quantity: line.quantity,
+        unit_cost: line.unitCost,
+        name: line.name ?? null,
+        category: line.category ?? null,
+        size: line.size ?? null,
+        color: line.color ?? null,
+        price: line.price ?? 0,
+      })),
+      p_delivery_fee: deliveryFee,
+      p_allocation: input.allocation,
+      p_supplier_id: input.supplierId ?? null,
+      p_supplier: input.supplier ?? null,
+      p_post_expense: input.postExpense,
+    });
+    if (error) fail("Could not record the shipment", error);
+    const row = data as StockReceiptRow;
+    return {
+      code: row.code,
+      itemsCount: row.items_count,
+      unitsCount: row.units_count,
+      goodsTotal: Number(row.goods_total),
+      deliveryFee: Number(row.delivery_fee),
+      expensePosted: row.expense_posted,
+    };
+  }
+
+  return mutate((snapshot) => {
+    const { shares } = allocateDelivery(input.lines, deliveryFee, input.allocation);
+    const code = `R-${localDate().replaceAll("-", "").slice(2)}-${newId("r").slice(-3)}`;
+    const now = new Date().toISOString();
+    const supplier = input.supplier?.trim() || null;
+    const reference = supplier ? `${code} · ${supplier}` : code;
+    let goods = 0;
+    let units = 0;
+
+    // Resolve every existing item up front so nothing is half-applied.
+    const existing = input.lines.map((line) => {
+      if (line.stockItemId === null) return null;
+      const item = snapshot.stockItems.find((candidate) => candidate.id === line.stockItemId);
+      if (!item) throw new Error("Stock item not found");
+      return item;
+    });
+
+    input.lines.forEach((line, index) => {
+      const lineLanded = line.quantity * line.unitCost + shares[index].share;
+      let item = existing[index];
+      if (item) {
+        const unitsLeft = Math.max(item.stockIn - item.sold, 0);
+        item.cost = round2((unitsLeft * item.cost + lineLanded) / (unitsLeft + line.quantity));
+        item.stockIn += line.quantity;
+        item.updatedAt = now;
+      } else {
+        item = {
+          id: newId("st"),
+          sku: nextSku(snapshot.stockItems),
+          name: (line.name ?? "").trim(),
+          category: line.category?.trim() || "Other",
+          size: line.size?.trim() ?? "",
+          color: line.color?.trim() ?? "",
+          cost: round2(lineLanded / line.quantity),
+          price: Math.max(line.price ?? 0, 0),
+          stockIn: line.quantity,
+          sold: 0,
+          lowStockAt: DEFAULT_LOW_STOCK_AT,
+          archived: false,
+          note: "",
+          updatedAt: now,
+        };
+        snapshot.stockItems.push(item);
+      }
+      snapshot.movements.unshift({
+        id: newId("mv"),
+        stockItemId: item.id,
+        delta: line.quantity,
+        reason: "restock",
+        unitCost: line.unitCost,
+        reference,
+        createdAt: now,
+      });
+      goods += line.quantity * line.unitCost;
+      units += line.quantity;
+    });
+
+    const expensePosted = input.postExpense && goods + deliveryFee > 0;
+    if (expensePosted) {
+      snapshot.financeEntries.unshift({
+        id: newId("fe"),
+        entryDate: localDate(),
+        kind: "expense",
+        description: `Stock shipment ${code}${supplier ? ` (${supplier})` : ""}: goods ${round2(goods).toFixed(2)} + delivery ${round2(deliveryFee).toFixed(2)}`,
+        category: "Inventory",
+        amount: round2(goods + deliveryFee),
+        method: "cash",
+        source: "manual",
+        saleId: null,
+        createdAt: now,
+      });
+    }
+
+    return {
+      code,
+      itemsCount: input.lines.length,
+      unitsCount: units,
+      goodsTotal: round2(goods),
+      deliveryFee: round2(deliveryFee),
+      expensePosted,
+    };
   });
 }
 
@@ -841,7 +989,14 @@ export function previewReturn(sale: Sale, lines: ReturnLine[]) {
   const discount = round2(Math.min(sale.discount, subtotal));
   const total = round2(Math.max(subtotal - discount + sale.deliveryFee, 0));
   const refund = round2(Math.max(sale.paid - total, 0));
-  return { returned, subtotal, discount, total, refund, stillOwed: round2(Math.max(total - (sale.paid - refund), 0)) };
+  return {
+    returned,
+    subtotal,
+    discount,
+    total,
+    refund,
+    stillOwed: round2(Math.max(total - (sale.paid - refund), 0)),
+  };
 }
 
 /** Take back some items from a sale: restocks them, lowers the sale and refunds any overpayment. */
@@ -911,7 +1066,10 @@ export async function returnSaleItems(
     sale.discount = preview.discount;
     sale.total = preview.total;
     sale.paid = round2(sale.paid - preview.refund);
-    sale.note = [sale.note, `Returned ${localDate()}: $${preview.returned}${note ? ` — ${note}` : ""}`]
+    sale.note = [
+      sale.note,
+      `Returned ${localDate()}: $${preview.returned}${note ? ` — ${note}` : ""}`,
+    ]
       .filter(Boolean)
       .join("\n");
     if (preview.refund > 0) {
@@ -1006,7 +1164,10 @@ export async function loadDay(date: string): Promise<{ sales: Sale[]; entries: F
     const client = supabase;
     const page = async <T>(
       label: string,
-      query: (from: number, to: number) => PromiseLike<{
+      query: (
+        from: number,
+        to: number,
+      ) => PromiseLike<{
         data: unknown[] | null;
         error: { message: string } | null;
       }>,
@@ -1095,7 +1256,8 @@ export async function getCashUp(date: string): Promise<CashUpRecord | null> {
 export async function saveCashUp(
   input: Omit<CashUpRecord, "difference" | "updatedAt">,
 ): Promise<CashUpRecord> {
-  if (!usingCloud || !supabase) throw new Error("Saving the cash up needs the cloud (Supabase) mode");
+  if (!usingCloud || !supabase)
+    throw new Error("Saving the cash up needs the cloud (Supabase) mode");
   const { data, error } = await supabase
     .from("cash_ups")
     .upsert(
